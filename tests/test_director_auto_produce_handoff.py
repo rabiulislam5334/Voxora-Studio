@@ -10,7 +10,7 @@ from app.universal.director_auto_produce_handoff import (
     build_cinematic_skill_handoff,
 )
 from app.universal.narration_segmentation import segment_narration
-from app.universal.production_director import ProductionDirector
+from app.universal.production_director import DirectorIntent, ProductionDirector
 from app.universal.profiles.models import ChannelProfile
 from app.universal.storyboard import NarrationSource, NarrationTextUnit
 
@@ -146,3 +146,16 @@ def test_handoff_maps_director_intents_to_profile_safe_camera_presets():
     shots = build_cinematic_skill_handoff(plan, **_args(script, source, doc))
     assert shots[0].camera_preset == "reveal"
     assert shots[1].camera_preset == "diagram_focus"
+
+
+def test_handoff_routes_evidence_intent_to_evidence_scene_kind():
+    script, source, plan, doc = _fixture()
+    evidence_shot = replace(plan.shots[0], intent=DirectorIntent.EVIDENCE)
+    evidence_plan = replace(plan, shots=(evidence_shot, *plan.shots[1:]))
+
+    shots = build_cinematic_skill_handoff(
+        evidence_plan, **_args(script, source, doc)
+    )
+
+    assert shots[0].kind == "evidence"
+    assert shots[0].camera_preset == "reveal"
