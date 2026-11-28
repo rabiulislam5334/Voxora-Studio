@@ -159,3 +159,16 @@ def test_handoff_routes_evidence_intent_to_evidence_scene_kind():
 
     assert shots[0].kind == "evidence"
     assert shots[0].camera_preset == "evidence_detail"
+
+
+def test_handoff_routes_map_intent_to_dedicated_map_scene_kind():
+    script, source, plan, doc = _fixture()
+    map_shot = replace(plan.shots[0], intent=DirectorIntent.MAP)
+    map_plan = replace(plan, shots=(map_shot, *plan.shots[1:]))
+
+    shots = build_cinematic_skill_handoff(
+        map_plan, **_args(script, source, doc)
+    )
+
+    assert shots[0].kind == "map"
+    assert shots[0].camera_preset == "map_wide"
