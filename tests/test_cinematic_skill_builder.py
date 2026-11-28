@@ -43,6 +43,7 @@ def fake_engine():
         BigText=FakeItem,
         Counter=FakeItem,
         Print=FakeItem,
+        ProceduralScene=FakeItem,
     )
 
 
@@ -65,17 +66,16 @@ def make_doc(tmp_path):
     )
 
 
-def test_builds_one_narration_synchronised_card_per_line(tmp_path):
+def test_builds_full_frame_procedural_scene_per_narration_line_by_default(tmp_path):
     doc = make_doc(tmp_path)
     film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(doc)
 
     assert film.duration == 4.0
     assert film.fps == 30
     assert len(film.cam_keys) == 2
-    assert [item.kwargs["title"] for item in film.items] == [
-        "KEY IDEA 01", "KEY IDEA 02",
-    ]
-    assert film.items[0].kwargs["lines"] == ("The Voyager crossed the heliopause.",)
+    assert len(film.items) == 2
+    assert all(item.kwargs["theme"] == "illustrative" for item in film.items)
+    assert film.items[0].kwargs["subject"] == "The Voyager crossed the heliopause."
     assert film.items[0].kwargs["t_in"] == 0.0
     assert film.items[0].kwargs["t_out"] == 2.0
 

@@ -58,8 +58,10 @@ def test_handoff_maps_approved_current_plan_to_existing_shot_contract():
         plan, **_args(script, source, doc)
     )
     assert [shot.line_id for shot in shots] == [1, 2]
-    assert all(shot.kind in {"card", "title"} for shot in shots)
-    assert shots[0].body == ("Why does the planet move?",)
+    assert all(shot.kind == "motion" for shot in shots)
+    assert shots[0].body == ()
+    assert shots[0].procedural_theme == "question_reveal"
+    assert shots[1].procedural_theme == "diagram"
 
 
 def test_handoff_requires_explicit_approval():

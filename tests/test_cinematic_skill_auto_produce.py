@@ -297,8 +297,9 @@ def test_workflow_resolves_approved_director_stills_and_preserves_unresolved_fal
     assert shots[0].kind == "image"
     assert shots[0].image_path == asset_path
     assert shots[0].director_shot_id == plan.shots[0].shot_id
-    assert shots[1].kind in {"card", "title"}
+    assert shots[1].kind == "motion"
     assert shots[1].image_path is None
+    assert shots[1].procedural_theme == plan.shots[1].intent.value
     assert result.visual_resolution == visual_resolution
     assert resolver_calls[0][0] is plan
     assert resolver_calls[0][1]["approved"] is True

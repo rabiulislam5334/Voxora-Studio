@@ -28,7 +28,7 @@ class CinematicSkillShot:
     """
 
     line_id: int
-    kind: str = "card"
+    kind: str = "motion"
     title: Optional[str] = None
     body: tuple[str, ...] = ()
     emphasis_word: Optional[str] = None
@@ -39,12 +39,14 @@ class CinematicSkillShot:
     director_shot_id: Optional[str] = None
     image_path: Optional[str] = None
     camera_preset: str = "standard"
+    procedural_theme: Optional[str] = None
+    subject: Optional[str] = None
 
 
 class CinematicSkillFilmBuilder:
     """Build an upstream Film from exact Voxora line timings and optional shot cues."""
 
-    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image"})
+    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "motion"})
     CAMERA_PRESETS = {
         "standard": (1.0, 1750, 0.48),
         "reveal": (1.12, 1500, 0.52),
@@ -220,8 +222,8 @@ class CinematicSkillFilmBuilder:
     ):
         """Return an upstream Film; supplied narration timings remain authoritative.
 
-        When shots are omitted, one clean explainer card is generated per measured
-        narration line. Optional emphasis words use only exact doc.W() timestamps.
+        When shots are omitted, one full-frame procedural motion scene is generated
+        per measured narration line. Optional emphasis words use exact doc.W() timestamps.
         """
         if not hasattr(narration_doc, "lines") or not hasattr(narration_doc, "duration"):
             raise CinematicSkillFilmBuildError(
@@ -261,9 +263,10 @@ class CinematicSkillFilmBuilder:
         for index, line in enumerate(lines):
             shot = shot_by_id.get(line.line_id, CinematicSkillShot(
                 line_id=line.line_id,
-                kind="card",
-                title=f"KEY IDEA {index + 1:02d}",
-                body=(line.caption or line.spoken_text,),
+                kind="motion",
+                title=f"SCENE {index + 1:02d}",
+                subject=(line.caption or line.spoken_text)[:96],
+                procedural_theme="illustrative",
             ))
             if shot.kind not in self.SUPPORTED_KINDS:
                 raise CinematicSkillFilmBuildError(
@@ -277,6 +280,8 @@ class CinematicSkillFilmBuilder:
                 )
             if shot.kind == "image" and not shot.image_path:
                 raise CinematicSkillFilmBuildError("image shots require image_path")
+            if shot.kind == "motion" and shot.image_path is not None:
+                raise CinematicSkillFilmBuildError("motion shots cannot carry an image_path")
             if shot.kind != "image" and shot.image_path is not None:
                 raise CinematicSkillFilmBuildError("image_path is only valid for image shots")
 
@@ -295,6 +300,14 @@ class CinematicSkillFilmBuilder:
                     t_in=line.start_seconds, t_out=line.end_seconds,
                     paper=False, pin=True, label=shot.title or None,
                     aspect=aspect,
+                ))
+            elif shot.kind == "motion":
+                film.add(engine.ProceduralScene(
+                    theme=shot.procedural_theme or "illustrative",
+                    subject=shot.subject or shot.title or "",
+                    t_in=line.start_seconds,
+                    t_out=line.end_seconds,
+                    seed=index + 1,
                 ))
             elif shot.kind == "card":
                 body = shot.body or (line.caption or line.spoken_text,)

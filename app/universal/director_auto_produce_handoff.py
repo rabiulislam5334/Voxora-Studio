@@ -17,18 +17,9 @@ class DirectorHandoffError(ValueError):
     """Raised when a Director plan cannot safely enter Auto Produce."""
 
 
-# The current Film builder supports cards, titles and counters only. Keep the
-# mapping explicit; unsupported/complex intents fall back to a labelled card.
-_INTENT_KIND = {
-    DirectorIntent.QUESTION_REVEAL: "title",
-    DirectorIntent.MAP: "card",
-    DirectorIntent.DIAGRAM: "card",
-    DirectorIntent.EVIDENCE: "card",
-    DirectorIntent.TIMELINE: "card",
-    DirectorIntent.CHARACTER_ACTION: "card",
-    DirectorIntent.ENVIRONMENT: "card",
-    DirectorIntent.ILLUSTRATIVE: "card",
-}
+# When no verified still is available, use a full-frame animated visual.
+# Cards remain available only as an explicit editorial choice.
+_INTENT_KIND = {intent: "motion" for intent in DirectorIntent}
 
 # Map semantic Director intents to bounded camera motion presets. These are
 # configuration keys consumed by the existing Cinematic Skill camera spline.
@@ -127,8 +118,10 @@ def build_cinematic_skill_handoff(
             line_id=line.line_id,
             kind=kind,
             title=shot.shot_type.replace("_", " ").title(),
-            body=(line.caption or line.spoken_text,),
+            body=(),
             director_shot_id=shot.shot_id,
             camera_preset=_INTENT_CAMERA_PRESET[shot.intent],
+            procedural_theme=shot.intent.value,
+            subject=shot.shot_type.replace("_", " ").title(),
         ))
     return tuple(result)
