@@ -9,10 +9,12 @@ from app.audio.ffmpeg_tool import FFmpegTool
 from app.core.settings_store import SettingsStore
 from app.universal.cinematic_skill_adapter import CinematicSkillRenderResult
 from app.universal.cinematic_skill_auto_produce import (
+    _attach_resolved_visual,
     CinematicSkillAutoProduceError,
     CinematicSkillAutoProduceWorkflow,
     SuppliedNarrationMuxer,
 )
+from app.universal.cinematic_skill_builder import CinematicSkillShot
 from app.universal.cinematic_skill_timing import (
     CinematicLineCue,
     CinematicSkillNarrationDoc,
@@ -312,3 +314,30 @@ def test_workflow_requires_profile_and_asset_library_together(tmp_path, monkeypa
             project_dir=tmp_path / "project", destination=tmp_path / "out.mp4",
             profile=_profile(),
         )
+
+
+def test_visual_resolution_preserves_evidence_scene_kind():
+    shot = CinematicSkillShot(
+        line_id=1, kind="evidence", director_shot_id="shot-0001",
+    )
+    resolution = ShotVisualResolution(
+        shot_id="shot-0001", scene_id="scene-0001", status="selected",
+        asset_id="asset-001", asset_path="C:/assets/evidence.png",
+    )
+
+    resolved = _attach_resolved_visual(shot, resolution)
+
+    assert resolved.kind == "evidence"
+    assert resolved.image_path == "C:/assets/evidence.png"
+    assert resolved.director_shot_id == "shot-0001"
+
+
+def test_visual_resolution_rejects_selected_asset_without_path():
+    shot = CinematicSkillShot(line_id=1, kind="evidence", director_shot_id="shot-0001")
+    resolution = ShotVisualResolution(
+        shot_id="shot-0001", scene_id="scene-0001", status="selected",
+        asset_id="asset-001",
+    )
+
+    with pytest.raises(CinematicSkillAutoProduceError, match="missing its asset ID or local path"):
+        _attach_resolved_visual(shot, resolution)
