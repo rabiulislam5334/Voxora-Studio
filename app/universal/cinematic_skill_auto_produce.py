@@ -337,6 +337,20 @@ class CinematicSkillAutoProduceWorkflow:
                         raise CinematicSkillAutoProduceError(
                             "visual resolution must contain every Director shot exactly once and in order"
                         )
+                    unresolved = tuple(
+                        item for item in visual_resolution.shots
+                        if item.status == "unresolved"
+                    )
+                    if unresolved:
+                        details = "\\n".join(
+                            f"- {item.shot_id}: {item.diagnostic or 'No verified visual asset was acquired.'}"
+                            for item in unresolved
+                        )
+                        raise CinematicSkillAutoProduceError(
+                            "Auto Produce stopped rather than rendering narration cards as fake visuals. "
+                            "Acquire verified local assets or enable a configured visual-generation provider "
+                            "for every unresolved shot, then produce again.\\n" + details
+                        )
                     resolution_by_shot = {
                         item.shot_id: item for item in visual_resolution.shots
                     }
