@@ -309,9 +309,17 @@ class CinematicSkillAutoProduceWorkflow:
                             allow_network=allow_network,
                             allow_api_key=allow_api_key,
                             progress=(
-                                (lambda fraction, message: progress(
-                                    0.12 + 0.18 * max(0.0, min(1.0, float(fraction))),
-                                    message,
+                                (lambda event: progress(
+                                    0.12 + 0.18 * max(
+                                        0.0,
+                                        min(
+                                            1.0,
+                                            float(getattr(event, "completed", 0))
+                                            / max(1, int(getattr(event, "total", 0))),
+                                        ),
+                                    ),
+                                    getattr(event, "message", "")
+                                    or getattr(event, "stage", "Generating visual"),
                                 )) if progress else None
                             ),
                         )
