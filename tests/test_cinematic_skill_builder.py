@@ -211,8 +211,9 @@ def test_evidence_shot_uses_native_print_and_film_frame_overlay(tmp_path):
         [CinematicSkillShot(1, kind="evidence", title="ARCHIVAL PHOTO", image_path=str(source))],
     )
 
-    assert len(film.items) == 2
-    print_item, frame_item = film.items
+    # The builder also emits the untouched second narration line's default card.
+    assert len(film.items) == 3
+    print_item, frame_item = film.items[:2]
     assert print_item.kwargs["paper"] is True
     assert print_item.kwargs["pin"] is False
     assert print_item.kwargs["t_in"] == 0.0
