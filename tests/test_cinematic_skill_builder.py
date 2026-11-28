@@ -43,6 +43,7 @@ def fake_engine():
         BigText=FakeItem,
         Counter=FakeItem,
         Print=FakeItem,
+        FilmFrame=FakeItem,
     )
 
 
@@ -198,3 +199,23 @@ def test_unknown_camera_preset_is_rejected(tmp_path):
         CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
             doc, [CinematicSkillShot(1, camera_preset="arbitrary")],
         )
+
+
+def test_evidence_shot_uses_native_print_and_film_frame_overlay(tmp_path):
+    source = tmp_path / "archival-photo.png"
+    Image.new("RGB", (640, 480), (80, 70, 60)).save(source)
+    doc = make_doc(tmp_path)
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(1, kind="evidence", title="ARCHIVAL PHOTO", image_path=str(source))],
+    )
+
+    assert len(film.items) == 2
+    print_item, frame_item = film.items
+    assert print_item.kwargs["paper"] is True
+    assert print_item.kwargs["pin"] is False
+    assert print_item.kwargs["t_in"] == 0.0
+    assert frame_item.args == (print_item,)
+    assert frame_item.kwargs["t_in"] == 0.35
+    assert frame_item.kwargs["t_out"] == 2.0
