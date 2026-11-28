@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import numbers
 import unicodedata
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -160,6 +161,130 @@ def validate_refined_alignment(result, lines, duration) -> list:
     return refined_words
 
 
+
+def _first_sequence_divergence(actual_words, expected_tokens, line_ids) -> str:
+    """Locate the first script word where the aligned word sequence diverges."""
+    import difflib
+
+    actual = [
+        _normalise_token(w) if isinstance(w, str) else ""
+        for w in (getattr(x, "word", None) for x in actual_words)
+    ]
+    expected = [_normalise_token(t) for t in expected_tokens]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        a=expected, b=actual, autojunk=False
+    ).get_opcodes():
+        if tag != "equal":
+            index = min(i1, len(expected_tokens) - 1)
+            return (
+                f"first divergence at script word {index + 1} "
+                f"{expected_tokens[index]!r} (script line {line_ids[index]}): "
+                f"{tag}, script has {i2 - i1} word(s), aligner has {j2 - j1}"
+            )
+    return "no divergence located"
+
+
+def _split_candidate_by_line(result, lines, duration):
+    """Return (per-line word lists, None) or (None, reason) for one pass.
+
+    A pass is usable only if its flattened words match the script exactly in
+    count and order. Timing problems are judged per line by the caller.
+    """
+    segments = getattr(result, "segments", None)
+    if segments is None:
+        return None, "returned no segment collection"
+    words = [w for seg in segments for w in (getattr(seg, "words", None) or [])]
+    tokens = [t for line in lines for t in line.split()]
+    line_ids = [i for i, line in enumerate(lines, 1) for _ in line.split()]
+    if len(words) != len(tokens):
+        return None, (
+            f"returned {len(words)} words; expected {len(tokens)} "
+            f"({_first_sequence_divergence(words, tokens, line_ids)})"
+        )
+    for i, (word, token) in enumerate(zip(words, tokens)):
+        text = getattr(word, "word", None)
+        if (_normalise_token(text) if isinstance(text, str) else "") != _normalise_token(token):
+            return None, (
+                f"aligned words do not exactly match the supplied script at word "
+                f"{i + 1} (script line {line_ids[i]}): aligner {text!r}, script {token!r}"
+            )
+    per_line, offset = [], 0
+    for line in lines:
+        n = len(line.split())
+        per_line.append(words[offset:offset + n])
+        offset += n
+    return per_line, None
+
+
+def _line_timing_problem(line_words, line_id, first_word_no, duration):
+    """First timing problem in one line's words, or None if all are measured/valid."""
+    previous_start = None
+    for k, word in enumerate(line_words):
+        label = (
+            f"word {first_word_no + k} {getattr(word, 'word', None)!r} "
+            f"(script line {line_id})"
+        )
+        try:
+            _check_range(
+                getattr(word, "start", None), getattr(word, "end", None),
+                label, noun="word cue"
+            )
+        except CinematicSkillAlignmentError as exc:
+            return str(exc)
+        start, end = word.start, word.end
+        if previous_start is not None and start < previous_start:
+            return f"{label} starts before the previous word"
+        previous_start = start
+        if end > duration:
+            return f"{label} ends at {end!r}, after the supplied audio duration {duration!r}"
+    return None
+
+
+def select_validated_line_words(passes, lines, duration) -> list:
+    """Pick, per script line, measured words from the first pass that is valid for it.
+
+    ``passes`` is an ordered list of (name, result). Timestamps are never
+    edited or invented: each line takes the untouched words of one pass. The
+    assembled sequence is then validated by validate_refined_alignment().
+    """
+    candidates, notes = [], []
+    for name, result in passes:
+        per_line, reason = _split_candidate_by_line(result, lines, duration)
+        if per_line is None:
+            notes.append(f"{name}: {reason}")
+        else:
+            candidates.append((name, per_line))
+    chosen, failures, offset = [], [], 0
+    for line_id, line in enumerate(lines, 1):
+        n = len(line.split())
+        picked, problems = None, []
+        for name, per_line in candidates:
+            problem = _line_timing_problem(
+                per_line[line_id - 1], line_id, offset + 1, duration
+            )
+            if problem is None:
+                picked = per_line[line_id - 1]
+                break
+            problems.append(f"{name}: {problem}")
+        if picked is None:
+            failures.append(
+                f"line {line_id}: " + (" | ".join(problems) or "no usable pass")
+            )
+            picked = []
+        chosen.extend(picked)
+        offset += n
+    if failures or not candidates:
+        raise CinematicSkillAlignmentError(
+            "word alignment could not produce exact measured timings for every "
+            "script word; no cues were accepted. "
+            + "; ".join(failures + notes)
+            + ". Try a larger Whisper model (model_size='base') or re-record/"
+            "re-generate the narration for the affected line(s)."
+        )
+    shim = SimpleNamespace(segments=[SimpleNamespace(words=chosen)])
+    return validate_refined_alignment(shim, lines, duration)
+
+
 class StableTsNarrationAligner:
     """Align supplied narration audio to the exact supplied script, locally.
 
@@ -297,57 +422,13 @@ class StableTsNarrationAligner:
                 "Stable-ts could not refine the first-pass word alignment"
             )
 
-        try:
-            refined_words = validate_refined_alignment(result, lines, duration)
-        except CinematicSkillAlignmentError as refinement_error:
-            # First try the original full-align result. If it also contains
-            # instant words, rerun full alignment with a larger token window
-            # and without silence skipping/suppression. Unlike align_words(),
-            # full align() retains Stable-ts' fallback mechanisms.
-            try:
-                refined_words = validate_refined_alignment(
-                    first_pass_result, lines, duration
-                )
-            except CinematicSkillAlignmentError as first_pass_error:
-                try:
-                    recovery_result = model.align(
-                        str(audio),
-                        "\n".join(lines),
-                        language=language,
-                        original_split=True,
-                        stream=True,
-                        verbose=False,
-                        token_step=200,
-                        nonspeech_skip=None,
-                        fast_mode=False,
-                        suppress_silence=False,
-                    )
-                    if recovery_result is None:
-                        raise CinematicSkillAlignmentError(
-                            "recovery alignment returned no result"
-                        )
-                    # Recovery may return one combined segment even when
-                    # original_split=True. Validate the flattened exact word
-                    # sequence and measured timestamps instead of requiring
-                    # one segment per source line; line grouping is restored
-                    # below from the original script token counts.
-                    refined_words = validate_refined_alignment(
-                        recovery_result, lines, duration
-                    )
-                except Exception as recovery_error:
-                    if isinstance(recovery_error, CinematicSkillAlignmentError):
-                        recovery_detail = str(recovery_error)
-                    else:
-                        recovery_detail = (
-                            f"{type(recovery_error).__name__}: {recovery_error}"
-                        )
-                    raise CinematicSkillAlignmentError(
-                        "constrained, first-pass, and recovery word alignment "
-                        "failed; "
-                        f"refinement: {refinement_error}; "
-                        f"first pass: {first_pass_error}; "
-                        f"recovery: {recovery_detail}"
-                    ) from refinement_error
+        # Both passes tokenise the identical script, so both are checked for
+        # exact word sequence. Each line then takes untouched measured words
+        # from the constrained pass if valid for that line, else from the
+        # first pass. Nothing is edited, estimated or dropped.
+        refined_words = select_validated_line_words(
+            [("refined", result), ("first pass", first_pass_result)], lines, duration
+        )
 
         cues = []
         word_offset = 0
