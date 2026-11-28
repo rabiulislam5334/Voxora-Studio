@@ -76,7 +76,7 @@ def test_aligns_script_lines_and_preserves_measured_word_times(tmp_path):
     refine_args, refine_kwargs = model.refinement_calls[0]
     assert refine_args[0] == str(audio.resolve())
     assert refine_kwargs["inplace"] is False
-    assert refine_kwargs["suppress_silence"] is True
+    assert refine_kwargs["suppress_silence"] is False
 
 
 def test_alignment_uses_constrained_refinement_timestamps(tmp_path):
@@ -401,18 +401,93 @@ def test_align_accepts_overlapping_words_end_to_end(tmp_path):
     assert doc.W(1, "world") == pytest.approx(0.4)
 
 
-def test_align_does_not_fall_back_to_first_pass_timestamps(tmp_path):
+
+def _script_and_audio(tmp_path):
     audio = tmp_path / "voice.mp3"
     audio.write_bytes(b"fake audio")
-    model = FakeModel(
-        [FakeSegment(words(["Hello", "world."], 0.1), start=0.1, end=0.9)],
-        refined_segments=[FakeSegment([FakeWord("Hello", 0.1, 0.1), FakeWord("world.", 0.4, 0.8)])],
+    return audio
+
+
+def _voyager_shape():
+    """6 lines; line 3 starts with 'In', line 6 with 'It' (the production failure)."""
+    lines = [
+        "The probe launched.", "It flew far.", "In deep space it slept.",
+        "Then it woke.", "Signals came home.", "It kept going.",
+    ]
+
+    def build(zero_line=None):
+        segs, cursor = [], 0.5
+        for n, line in enumerate(lines, 1):
+            ws = []
+            for k, tok in enumerate(line.split()):
+                start = round(cursor, 2)
+                end = start if (n == zero_line and k == 0) else round(start + 0.2, 2)
+                ws.append(FakeWord(tok, start, end))
+                cursor += 0.3
+            segs.append(FakeSegment(ws))
+        return segs
+
+    return "\n".join(lines), build
+
+
+def test_per_line_selection_uses_valid_measured_words_from_either_pass(tmp_path):
+    script, build = _voyager_shape()
+    model = FakeModel(build(zero_line=3), refined_segments=build(zero_line=6))
+    doc = StableTsNarrationAligner(model=model).align(
+        script=script, audio_path=_script_and_audio(tmp_path), language="en",
+        project_dir=tmp_path, audio_duration_seconds=20.0,
     )
+    assert len(doc.lines) == 6
+    assert len(model.calls) == 1  # no speculative full-align recovery pass
+    refined_in = build(zero_line=6)[2].words[0]  # line 3 taken from the refined pass
+    assert doc.W(3, "In") == pytest.approx(refined_in.start)
+    for line_id in range(1, 7):
+        cue = doc.lines[line_id]
+        assert all(w.end_seconds > w.start_seconds for w in cue.word_timings)
+
+
+def test_same_line_instant_in_every_pass_is_rejected_with_line_and_word(tmp_path):
+    script, build = _voyager_shape()
+    model = FakeModel(build(zero_line=6), refined_segments=build(zero_line=6))
+    with pytest.raises(CinematicSkillAlignmentError) as err:
+        StableTsNarrationAligner(model=model).align(
+            script=script, audio_path=_script_and_audio(tmp_path), language="en",
+            project_dir=tmp_path, audio_duration_seconds=20.0,
+        )
+    msg = str(err.value)
+    assert "line 6" in msg and "'It'" in msg and "zero-duration word cue" in msg
+    assert len(model.calls) == 1
+
+
+def test_word_count_mismatch_is_rejected_and_names_the_divergence(tmp_path):
+    script, build = _voyager_shape()
+    short = build()
+    del short[2].words[0]  # aligner lost 'In'
+    model = FakeModel(short, refined_segments=short)
+    with pytest.raises(CinematicSkillAlignmentError) as err:
+        StableTsNarrationAligner(model=model).align(
+            script=script, audio_path=_script_and_audio(tmp_path), language="en",
+            project_dir=tmp_path, audio_duration_seconds=20.0,
+        )
+    msg = str(err.value)
+    assert "returned" in msg and "script line 3" in msg and "'In'" in msg
+
+
+def test_standalone_hyphen_token_is_reported_not_silently_accepted(tmp_path):
+    # Stable-ts merges a lone '-' into the next word, so counts differ by one.
+    segs = [FakeSegment(words(["Voyager", "1", "- launched"], 0.1))]
+    model = FakeModel(segs, refined_segments=segs)
+    with pytest.raises(CinematicSkillAlignmentError, match="returned 3 words; expected 4"):
+        StableTsNarrationAligner(model=model).align(
+            script="Voyager 1 - launched", audio_path=_script_and_audio(tmp_path),
+            language="en", project_dir=tmp_path, audio_duration_seconds=3.0,
+        )
+
+
+def test_single_line_instant_word_in_both_passes_still_rejected(tmp_path):
+    model = FakeModel([FakeSegment([FakeWord("Hello", 0.1, 0.1)])])
     with pytest.raises(CinematicSkillAlignmentError, match="zero-duration word cue"):
         StableTsNarrationAligner(model=model).align(
-            script="Hello world.",
-            audio_path=audio,
-            language="en",
-            project_dir=tmp_path,
-            audio_duration_seconds=1.0,
+            script="Hello", audio_path=_script_and_audio(tmp_path), language="en",
+            project_dir=tmp_path, audio_duration_seconds=1.0,
         )
