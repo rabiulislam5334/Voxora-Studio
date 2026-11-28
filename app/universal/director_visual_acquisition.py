@@ -287,13 +287,21 @@ def resolve_director_plan_visuals(
                 "rights_review_required": True,
             },
         )
+        runtime_progress = None
+        if progress is not None:
+            def runtime_progress(event):
+                total = getattr(event, "total", 0)
+                completed = getattr(event, "completed", 0)
+                fraction = completed / total if total else 0.0
+                message = getattr(event, "message", "") or getattr(event, "stage", "Generating visual")
+                progress(fraction, message)
         try:
             generated = generation_runtime.generate(
                 request,
                 provider_id,
                 allow_network=allow_network,
                 allow_api_key=allow_api_key,
-                progress=progress,
+                progress=runtime_progress,
             )
         except VisualGenerationCancelled:
             raise

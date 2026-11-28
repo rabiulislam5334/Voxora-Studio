@@ -16,6 +16,12 @@ from app.universal.auto_produce_plan import create_auto_produce_plan
 from app.universal.cinematic_skill_auto_produce import CinematicSkillAutoProduceWorkflow
 from app.universal.models import UniversalState
 from app.universal.profiles.models import ChannelProfile
+from app.universal.providers.stable_diffusion_cpp import StableDiffusionCppProvider
+from app.universal.visual_generation_runtime import VisualGenerationRuntime
+from app.universal.visual_generation_settings import (
+    VisualGenerationSettingsError,
+    load_local_image_generation_settings,
+)
 from app.universal.supplied_narration_input import build_line_aligned_narration_source
 from app.workers.cancel import CancelToken
 
@@ -45,6 +51,7 @@ class AutoProduceTab(ttk.Frame):
         self._name_var = tk.StringVar()
         self._profile_var = tk.StringVar(value="No applied channel profile")
         self._script_var = tk.StringVar(value="Script: not checked")
+        self._use_local_generation_var = tk.BooleanVar(value=False)
         self._build()
 
     def _build(self) -> None:
@@ -110,6 +117,11 @@ class AutoProduceTab(ttk.Frame):
             text="A local alignment runtime (Stable-ts) and the optional Cinematic Skill renderer are required. "
                  "No paid API or network generation is enabled by this tab.",
             style="Muted.TLabel", wraplength=880, justify="left",
+        ).pack(anchor="w", pady=(8, 0))
+        ttk.Checkbutton(
+            info,
+            text="Use configured Stable Diffusion.cpp for missing shot images (local CPU; may be slow)",
+            variable=self._use_local_generation_var,
         ).pack(anchor="w", pady=(8, 0))
 
         actions = ttk.Frame(self, style="App.TFrame")
@@ -220,6 +232,24 @@ class AutoProduceTab(ttk.Frame):
                              f"{sum(1 for line in script.splitlines() if line.strip())} non-empty lines")
         self._message.configure(text="Ready to review the generated Director plan.")
 
+    def _build_local_visual_runtime(self, library: VisualAssetLibrary):
+        if not self._use_local_generation_var.get():
+            return None, None
+        settings_path = Path(self._ctx.config.userdata_dir) / "visual_generation.json"
+        settings = load_local_image_generation_settings(settings_path)
+        provider = StableDiffusionCppProvider(
+            settings.executable_path,
+            settings.model_path,
+            threads=settings.threads,
+            steps=settings.steps,
+        )
+        if not provider.descriptor.available:
+            raise ValueError(
+                "Local image generation is enabled, but its setup is incomplete: "
+                + provider.descriptor.unavailable_reason
+            )
+        return VisualGenerationRuntime(library, [provider]), StableDiffusionCppProvider.PROVIDER_ID
+
     def _on_start(self) -> None:
         if self.running:
             return
@@ -289,6 +319,7 @@ class AutoProduceTab(ttk.Frame):
             self._target_path = destination
             self._staging_path = folder / f".{destination.stem}.{uuid.uuid4().hex}.part.mp4"
             library = VisualAssetLibrary(Path(self._ctx.config.assets_dir) / "visual_library")
+            generation_runtime, visual_provider_id = self._build_local_visual_runtime(library)
             workflow = CinematicSkillAutoProduceWorkflow(self._ctx.ffmpeg)
             self._token = CancelToken()
             self.running = True
@@ -314,6 +345,8 @@ class AutoProduceTab(ttk.Frame):
                 director_plan_approved=True,
                 profile=profile,
                 asset_library=library,
+                generation_runtime=generation_runtime,
+                visual_provider_id=visual_provider_id,
                 allow_network=False,
                 allow_api_key=False,
                 cancel=self._token,
