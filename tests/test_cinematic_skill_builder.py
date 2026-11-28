@@ -220,3 +220,23 @@ def test_evidence_shot_uses_native_print_and_film_frame_overlay(tmp_path):
     assert frame_item.args == (print_item,)
     assert frame_item.kwargs["t_in"] == 0.35
     assert frame_item.kwargs["t_out"] == 2.0
+
+
+def test_map_shot_uses_unpinned_map_sheet_with_wide_camera(tmp_path):
+    source = tmp_path / "verified-map.png"
+    Image.new("RGB", (900, 600), (35, 85, 110)).save(source)
+    doc = make_doc(tmp_path)
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, kind="map", title="Voyager route map", image_path=str(source),
+            camera_preset="map_wide",
+        )],
+    )
+
+    map_item = film.items[0]
+    assert map_item.kwargs["pin"] is False
+    assert map_item.kwargs["paper"] is False
+    assert map_item.kwargs["label"] == "Voyager route map"
+    assert film.cam_keys[0][3] == 0.86
