@@ -35,6 +35,21 @@ from app.universal.render_orchestrator import RenderGraph, RenderStage, Sequenti
 from app.workers.cancel import CancelToken
 
 
+def _attach_resolved_visual(shot, resolution):
+    """Attach an acquired still without erasing the Director's semantic shot kind."""
+    if resolution.status not in {"selected", "generated"}:
+        raise CinematicSkillAutoProduceError(
+            f"cannot attach a visual for resolution status {resolution.status!r}"
+        )
+    if not resolution.asset_id or not resolution.asset_path:
+        raise CinematicSkillAutoProduceError(
+            "resolved visual is missing its asset ID or local path"
+        )
+    # Keep kinds such as evidence intact so the Film builder can apply their
+    # dedicated native treatment (e.g. paper exhibit + FilmFrame overlay).
+    return replace(shot, image_path=resolution.asset_path)
+
+
 class CinematicSkillAutoProduceError(RuntimeError):
     """Raised when supplied script/audio cannot be produced safely."""
 
@@ -370,13 +385,7 @@ class CinematicSkillAutoProduceWorkflow:
                                 "a Film shot is missing its Director visual resolution"
                             )
                         if resolution.status in {"selected", "generated"}:
-                            if not resolution.asset_id or not resolution.asset_path:
-                                raise CinematicSkillAutoProduceError(
-                                    "resolved visual is missing its asset ID or local path"
-                                )
-                            item = replace(
-                                item, kind="image", image_path=resolution.asset_path
-                            )
+                            item = _attach_resolved_visual(item, resolution)
                         elif resolution.status == "unresolved":
                             if resolution.asset_id is not None or resolution.asset_path is not None:
                                 raise CinematicSkillAutoProduceError(
