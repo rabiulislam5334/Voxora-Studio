@@ -17,17 +17,18 @@ class DirectorHandoffError(ValueError):
     """Raised when a Director plan cannot safely enter Auto Produce."""
 
 
-# The current Film builder supports cards, titles and counters only. Keep the
-# mapping explicit; unsupported/complex intents fall back to a labelled card.
+# The handoff describes visual intent only. Actual media must be acquired by
+# VXP-10.5 before the Film is built; unresolved shots are rejected by the
+# Auto Produce workflow rather than silently becoming narration text cards.
 _INTENT_KIND = {
     DirectorIntent.QUESTION_REVEAL: "title",
-    DirectorIntent.MAP: "card",
-    DirectorIntent.DIAGRAM: "card",
-    DirectorIntent.EVIDENCE: "card",
-    DirectorIntent.TIMELINE: "card",
-    DirectorIntent.CHARACTER_ACTION: "card",
-    DirectorIntent.ENVIRONMENT: "card",
-    DirectorIntent.ILLUSTRATIVE: "card",
+    DirectorIntent.MAP: "image",
+    DirectorIntent.DIAGRAM: "image",
+    DirectorIntent.EVIDENCE: "image",
+    DirectorIntent.TIMELINE: "image",
+    DirectorIntent.CHARACTER_ACTION: "image",
+    DirectorIntent.ENVIRONMENT: "image",
+    DirectorIntent.ILLUSTRATIVE: "image",
 }
 
 # Map semantic Director intents to bounded camera motion presets. These are

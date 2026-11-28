@@ -309,9 +309,17 @@ class CinematicSkillAutoProduceWorkflow:
                             allow_network=allow_network,
                             allow_api_key=allow_api_key,
                             progress=(
-                                (lambda fraction, message: progress(
-                                    0.12 + 0.18 * max(0.0, min(1.0, float(fraction))),
-                                    message,
+                                (lambda event: progress(
+                                    0.12 + 0.18 * max(
+                                        0.0,
+                                        min(
+                                            1.0,
+                                            float(getattr(event, "completed", 0))
+                                            / max(1, int(getattr(event, "total", 0))),
+                                        ),
+                                    ),
+                                    getattr(event, "message", "")
+                                    or getattr(event, "stage", "Generating visual"),
                                 )) if progress else None
                             ),
                         )
@@ -336,6 +344,20 @@ class CinematicSkillAutoProduceWorkflow:
                     if resolved_shot_ids != expected_shot_ids:
                         raise CinematicSkillAutoProduceError(
                             "visual resolution must contain every Director shot exactly once and in order"
+                        )
+                    unresolved = tuple(
+                        item for item in visual_resolution.shots
+                        if item.status == "unresolved"
+                    )
+                    if unresolved:
+                        details = "\n".join(
+                            f"- {item.shot_id}: {item.diagnostic or 'No verified visual asset was acquired.'}"
+                            for item in unresolved
+                        )
+                        raise CinematicSkillAutoProduceError(
+                            "Auto Produce stopped rather than rendering narration cards as fake visuals. "
+                            "Acquire verified local assets or enable a configured visual-generation provider "
+                            "for every unresolved shot, then produce again.\n" + details
                         )
                     resolution_by_shot = {
                         item.shot_id: item for item in visual_resolution.shots

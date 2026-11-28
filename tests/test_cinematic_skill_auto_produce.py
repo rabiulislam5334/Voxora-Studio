@@ -219,7 +219,7 @@ def _profile():
     })
 
 
-def test_workflow_resolves_approved_director_stills_and_preserves_unresolved_fallback(tmp_path, monkeypatch):
+def test_workflow_rejects_unresolved_director_visuals_instead_of_rendering_cards(tmp_path, monkeypatch):
     script = "Why does the planet move? Its orbit follows gravity."
     source = segment_narration(script, source_id="auto-visual-test", total_duration_ms=4000)
     script = source.text
@@ -268,44 +268,32 @@ def test_workflow_resolves_approved_director_stills_and_preserves_unresolved_fal
         profile_id=profile.profile_id,
         shots=resolutions,
     )
-    resolver_calls = []
 
     def resolver(received_plan, **kwargs):
-        resolver_calls.append((received_plan, kwargs))
         return visual_resolution
 
     workflow = CinematicSkillAutoProduceWorkflow(
         ffmpeg, aligner=aligner, film_builder=builder, renderer=renderer,
         visual_resolver=resolver,
     )
-    result = workflow.run(
-        script=script,
-        narration_audio=audio,
-        language="en",
-        project_dir=tmp_path / "project",
-        destination=tmp_path / "out.mp4",
-        fps=24,
-        director_plan=plan,
-        narration_source=source,
-        profile_id=profile.profile_id,
-        director_plan_approved=True,
-        profile=profile,
-        asset_library=object(),
-    )
+    with pytest.raises(CinematicSkillAutoProduceError, match="stopped rather than rendering narration cards"):
+        workflow.run(
+            script=script,
+            narration_audio=audio,
+            language="en",
+            project_dir=tmp_path / "project",
+            destination=tmp_path / "out.mp4",
+            fps=24,
+            director_plan=plan,
+            narration_source=source,
+            profile_id=profile.profile_id,
+            director_plan_approved=True,
+            profile=profile,
+            asset_library=object(),
+        )
 
-    shots = builder.calls[0][1]["shots"]
-    assert shots[0].kind == "image"
-    assert shots[0].image_path == asset_path
-    assert shots[0].director_shot_id == plan.shots[0].shot_id
-    assert shots[1].kind in {"card", "title"}
-    assert shots[1].image_path is None
-    assert result.visual_resolution == visual_resolution
-    assert resolver_calls[0][0] is plan
-    assert resolver_calls[0][1]["approved"] is True
-    assert resolver_calls[0][1]["allow_network"] is False
-    assert resolver_calls[0][1]["allow_api_key"] is False
-    assert resolver_calls[0][1]["provider_id"] is None
-
+    assert not builder.calls
+    assert not renderer.calls
 
 def test_workflow_requires_profile_and_asset_library_together(tmp_path, monkeypatch):
     audio = tmp_path / "narration.mp3"
