@@ -24,7 +24,7 @@ _INTENT_KIND = {
     DirectorIntent.QUESTION_REVEAL: "title",
     DirectorIntent.MAP: "image",
     DirectorIntent.DIAGRAM: "image",
-    DirectorIntent.EVIDENCE: "image",
+    DirectorIntent.EVIDENCE: "evidence",
     DirectorIntent.TIMELINE: "image",
     DirectorIntent.CHARACTER_ACTION: "image",
     DirectorIntent.ENVIRONMENT: "image",
