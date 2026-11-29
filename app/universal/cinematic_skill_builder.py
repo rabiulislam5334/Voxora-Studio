@@ -20,6 +20,80 @@ from app.universal.motion import SceneMotion, evaluate_scene_motion
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
 
+class _AnimatedFilmPrint:
+    """Apply one shot's normalized element tracks to its single Film visual.
+
+    The Film builder currently binds one primary visual per Director shot. The
+    stable element target ID for that visual is therefore "visual". The wrapper
+    keeps the upstream Print implementation intact and evaluates motion per
+    render frame. A missing bounds value deliberately disables stale static
+    bounds culling while the item moves.
+    """
+
+    SUPPORTED_PROPERTIES = frozenset({"x", "y", "width", "rotation_degrees", "opacity"})
+    WORLD_WIDTH = 3200.0
+    WORLD_HEIGHT = 1800.0
+
+    def __init__(self, item, motion, *, start_seconds, fps):
+        self.item = item
+        self.motion = motion
+        self.start_seconds = float(start_seconds)
+        self.fps = int(fps)
+        self.z = item.z
+        self.t_in = item.t_in
+        self.t_out = item.t_out
+        self.sfx = item.sfx
+        self._base = (item.x, item.y, item.w, item.rot)
+
+    def visible(self, t):
+        return self.item.visible(t)
+
+    def bounds(self, res):
+        return None
+
+    def cues(self):
+        return self.item.cues()
+
+    def shakes(self):
+        return self.item.shakes()
+
+    def draw(self, canvas, res, t):
+        frame = int(max(0, round((t - self.start_seconds) * self.fps)))
+        frame = min(frame, self.motion.duration_frames - 1)
+        evaluated = evaluate_scene_motion(self.motion, frame)
+        x, y, width, rotation = self._base
+        opacity = 1.0
+        for value in evaluated.values:
+            prop = value.property_name
+            if prop == "x":
+                x = self._base[0] + (value.value - 0.5) * self.WORLD_WIDTH
+            elif prop == "y":
+                y = self._base[1] + (value.value - 0.5) * self.WORLD_HEIGHT
+            elif prop == "width":
+                width = self.WORLD_WIDTH * value.value
+            elif prop == "rotation_degrees":
+                rotation = value.value
+            elif prop == "opacity":
+                opacity = value.value
+
+        original = (self.item.x, self.item.y, self.item.w, self.item.rot)
+        try:
+            self.item.x, self.item.y, self.item.w, self.item.rot = x, y, width, rotation
+            if opacity < 1.0:
+                if opacity <= 0:
+                    return
+                canvas.saveLayerAlpha(None, int(round(255 * opacity)))
+                try:
+                    self.item.draw(canvas, res, t)
+                finally:
+                    canvas.restore()
+            else:
+                self.item.draw(canvas, res, t)
+        finally:
+            self.item.x, self.item.y, self.item.w, self.item.rot = original
+
+
+
 
 @dataclass(frozen=True)
 class CinematicSkillShot:
@@ -382,7 +456,36 @@ class CinematicSkillFilmBuilder:
                     paper=(shot.kind == "evidence"), pin=(shot.kind == "image"),
                     label=shot.title or None, aspect=aspect,
                 )
-                film.add(print_item)
+                element_tracks = tuple(
+                    track for track in (shot.scene_motion.tracks if shot.scene_motion else ())
+                    if track.target_type == "element"
+                )
+                if element_tracks:
+                    unsupported_targets = sorted({
+                        track.target_id for track in element_tracks
+                        if track.target_id != "visual"
+                    })
+                    if unsupported_targets:
+                        raise CinematicSkillFilmBuildError(
+                            "Director element motion targets must use the stable 'visual' ID "
+                            "for this one-visual-per-shot Film adapter; unsupported targets: "
+                            + ", ".join(unsupported_targets)
+                        )
+                    unsupported_properties = sorted({
+                        track.property_name for track in element_tracks
+                        if track.property_name not in _AnimatedFilmPrint.SUPPORTED_PROPERTIES
+                    })
+                    if unsupported_properties:
+                        raise CinematicSkillFilmBuildError(
+                            "Film Print cannot safely apply Director element properties: "
+                            + ", ".join(unsupported_properties)
+                        )
+                    film.add(_AnimatedFilmPrint(
+                        print_item, shot.scene_motion,
+                        start_seconds=line.start_seconds, fps=fps,
+                    ))
+                else:
+                    film.add(print_item)
                 if shot.kind == "evidence":
                     # Native film-strip overlay distinguishes archival exhibits from cards.
                     film.add(engine.FilmFrame(
