@@ -139,7 +139,7 @@ class _AnimatedFilmPrint:
 class CinematicSkillShot:
     """Optional visual direction for one narration line.
 
-    kind: card | title | counter | image | map | diagram | timeline | evidence | character_action. Coordinates are generated
+    kind: card | title | counter | image | map | diagram | timeline | evidence | character_action | motion. Coordinates are generated
     by the builder so callers cannot accidentally create an unbounded layout.
     """
 
@@ -340,8 +340,8 @@ class CinematicSkillFilmBuilder:
     ):
         """Return an upstream Film; supplied narration timings remain authoritative.
 
-        When shots are omitted, one clean explainer card is generated per measured
-        narration line. Optional emphasis words use only exact doc.W() timestamps.
+        When shots are omitted, one abstract procedural motion scene is generated
+        per measured narration line. Optional emphasis words use exact doc.W() timestamps.
         """
         if not hasattr(narration_doc, "lines") or not hasattr(narration_doc, "duration"):
             raise CinematicSkillFilmBuildError(
