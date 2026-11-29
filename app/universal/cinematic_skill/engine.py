@@ -1370,6 +1370,112 @@ class XMarker(Item):
         draw_text(c, res, self.label, tx, ty, self.ls * k, "label", self.lrgb, a, 0.04, "left" if s > 0 else "right", reveal=n + 0.999)
 
 
+
+class ProceduralScene(Item):
+    """Full-frame, narration-timed motion graphic used when no verified still exists.
+
+    These are abstract explanatory visuals, not fabricated documentary photographs.
+    The theme selects a restrained visual grammar; camera keys provide the continuous
+    push/pan between narration beats.
+    """
+    z = -5
+
+    def __init__(self, theme="illustrative", subject="", t_in=0.0, t_out=None, seed=1):
+        super().__init__(t_in, t_out, None, False)
+        self.theme = str(theme or "illustrative").casefold()
+        self.subject = str(subject or "").strip()[:96]
+        self.seed = int(seed) % 9973
+        self.box = skia.Rect.MakeLTRB(-2100, -1250, 2100, 1250)
+        rng = np.random.default_rng(self.seed)
+        self.stars = [(float(rng.uniform(-1900, 1900)), float(rng.uniform(-1100, 1100)),
+                       float(rng.uniform(2, 8)), float(rng.uniform(0, 6.28)))
+                      for _ in range(105)]
+        self.nodes = [(float(rng.uniform(-1250, 1250)), float(rng.uniform(-650, 650)))
+                      for _ in range(9)]
+
+    def bounds(self, res):
+        return self.box
+
+    def draw(self, c, res, t):
+        u = max(0.0, t - self.t_in)
+        a = self.fade(t)
+        if a <= 0:
+            return
+        dark = self.theme in {"environment", "character_action", "illustrative", "question_reveal"}
+        bg = (7, 13, 25) if dark else (12, 17, 25)
+        c.drawRect(self.box, paint(bg, 0.98 * a))
+        # Subtle moving light field; no text-card or paper panel.
+        pulse = 0.5 + 0.5 * math.sin(u * 0.22 + self.seed)
+        glow = skia.GradientShader.MakeRadial(
+            skia.Point(420 * math.sin(u * 0.08), 40 * math.cos(u * 0.06)),
+            1500 + 180 * pulse,
+            [skia.Color(22, 68, 104, int(90 * a)), skia.Color(7, 13, 25, 0)],
+            [0.0, 1.0],
+        )
+        gp = skia.Paint(AntiAlias=True); gp.setShader(glow)
+        c.drawRect(self.box, gp)
+        # Fine grid / technical texture.
+        grid_color = (88, 139, 164) if self.theme in {"diagram", "map"} else (76, 105, 128)
+        for x in range(-1800, 1801, 180):
+            c.drawLine(x, -1100, x, 1100, paint(grid_color, 0.10 * a, stroke=2))
+        for y in range(-1080, 1081, 180):
+            c.drawLine(-1900, y, 1900, y, paint(grid_color, 0.10 * a, stroke=2))
+        if self.theme in {"map", "timeline", "evidence"}:
+            # Documentary/explainer visual grammar: routes, chronology, and source-like marks.
+            y0 = 180 * math.sin(u * 0.18)
+            path = skia.Path(); path.moveTo(-1650, y0 + 330)
+            path.cubicTo(-900, y0 - 520, 200, y0 + 560, 1500, y0 - 180)
+            c.drawPath(path, paint((94, 190, 198), 0.8 * a, stroke=10))
+            pm = skia.PathMeasure(path, False)
+            pos = pm.getPosTan(pm.getLength() * (0.18 + 0.72 * (0.5 + 0.5 * math.sin(u * 0.24))))
+            if pos:
+                c.drawCircle(pos[0].x(), pos[0].y(), 22, paint((232, 194, 104), a, blur=18))
+                c.drawCircle(pos[0].x(), pos[0].y(), 10, paint((248, 230, 184), a))
+            for i, x in enumerate((-1250, -420, 420, 1250)):
+                yy = y0 + (i % 2) * 220 - 80
+                c.drawCircle(x, yy, 34, paint((230, 180, 92), 0.9 * a, stroke=6))
+                c.drawCircle(x, yy, 10, paint((250, 225, 170), a))
+        elif self.theme in {"diagram", "question_reveal"}:
+            # Abstract system diagram with animated signal links.
+            for i, (x, y) in enumerate(self.nodes):
+                for j in range(i + 1, len(self.nodes)):
+                    x2, y2 = self.nodes[j]
+                    if math.hypot(x2 - x, y2 - y) < 900:
+                        c.drawLine(x, y, x2, y2, paint((76, 166, 194), 0.28 * a, stroke=5))
+            for i, (x, y) in enumerate(self.nodes):
+                r = 18 + 7 * (0.5 + 0.5 * math.sin(u * 1.3 + i))
+                c.drawCircle(x, y, r * 2.8, paint((54, 174, 210), 0.18 * a, blur=24))
+                c.drawCircle(x, y, r, paint((142, 218, 225), 0.9 * a))
+        else:
+            # Atmospheric / space-like visual: star field, orbital paths, and a moving planet.
+            for x, y, r, phase in self.stars:
+                twinkle = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(u * 1.4 + phase))
+                c.drawCircle(x + math.sin(u * 0.07 + phase) * 22, y, r,
+                             paint((196, 220, 238), twinkle * a))
+            cx = 430 * math.sin(u * 0.12)
+            cy = 80 * math.cos(u * 0.09)
+            c.drawCircle(cx, cy, 510, paint((38, 113, 156), 0.22 * a, blur=95))
+            c.drawCircle(cx, cy, 420, paint((29, 76, 112), 0.96 * a))
+            c.drawCircle(cx - 115, cy - 115, 310, paint((74, 139, 170), 0.42 * a))
+            c.drawCircle(cx, cy, 420, paint((120, 195, 216), 0.75 * a, stroke=5))
+            for radius, phase in ((720, 0.0), (980, 1.2), (1260, 2.1)):
+                oval = skia.Path()
+                oval.addOval(skia.Rect.MakeLTRB(cx - radius, cy - radius * 0.34,
+                                                 cx + radius, cy + radius * 0.34))
+                c.save(); c.rotate(-12, cx, cy)
+                c.drawPath(oval, paint((105, 183, 206), 0.48 * a, stroke=5))
+                c.restore()
+                px = cx + radius * math.cos(u * 0.18 + phase)
+                py = cy + radius * 0.34 * math.sin(u * 0.18 + phase)
+                c.drawCircle(px, py, 14, paint((235, 215, 170), a, blur=18))
+                c.drawCircle(px, py, 7, paint((255, 240, 205), a))
+        # Explicitly mark this as an abstract illustration, never documentary evidence.
+        draw_text(c, res, "ILLUSTRATIVE", -1660, 1030, 38, "mono",
+                  (198, 216, 226), 0.58 * a, 0.02, "left")
+        if self.subject:
+            draw_text(c, res, self.subject.upper(), -1660, 930, 54, "mono",
+                      (198, 216, 226), 0.72 * a, 0.02, "left")
+
 # ---------------------------------------------------------------- film
 class Film:
     """Everything that happens: items, camera keys, spotlight keys, shakes, sound cues and the look."""
