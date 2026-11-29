@@ -206,6 +206,39 @@ def test_muxer_rejects_invalid_final_streams_and_cleans_temp(tmp_path, monkeypat
     assert not list(tmp_path.glob("*.part.mp4"))
 
 
+def test_muxer_rejects_truncated_narration_stream(tmp_path, monkeypatch):
+    ffmpeg = _ffmpeg(tmp_path)
+    silent = tmp_path / "silent.mp4"
+    narration = tmp_path / "narration.wav"
+    destination = tmp_path / "final.mp4"
+    silent.write_bytes(b"silent")
+    narration.write_bytes(b"narration")
+    monkeypatch.setattr(ffmpeg, "require", lambda: Path("ffmpeg.exe"))
+
+    def run_args(args, cancel=None, timeout=600.0):
+        Path(args[-1]).write_bytes(b"muxed")
+
+    monkeypatch.setattr(ffmpeg, "run_args", run_args)
+    monkeypatch.setattr(
+        ffmpeg, "probe_structured",
+        lambda path, cancel=None: SimpleNamespace(
+            format_duration_s=2.0,
+            streams=(
+                SimpleNamespace(codec_type="video", codec_name="h264", duration_s=2.0),
+                SimpleNamespace(codec_type="audio", codec_name="aac", duration_s=1.0),
+            ),
+        ),
+    )
+
+    with pytest.raises(CinematicSkillAutoProduceError, match="narration duration"):
+        SuppliedNarrationMuxer(ffmpeg).render(
+            silent, narration, object(), destination,
+            SimpleNamespace(fps=24, total_frames=48),
+        )
+    assert not destination.exists()
+    assert not list(tmp_path.glob("*.part.mp4"))
+
+
 
 def _profile():
     return ChannelProfile.from_dict({
