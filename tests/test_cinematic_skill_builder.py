@@ -46,6 +46,7 @@ def fake_engine():
         Counter=FakeItem,
         Print=FakeItem,
         FilmFrame=FakeItem,
+        ProceduralScene=FakeItem,
     )
 
 
@@ -68,17 +69,16 @@ def make_doc(tmp_path):
     )
 
 
-def test_builds_one_narration_synchronised_card_per_line(tmp_path):
+def test_builds_one_animated_procedural_scene_per_narration_line_by_default(tmp_path):
     doc = make_doc(tmp_path)
     film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(doc)
 
     assert film.duration == 4.0
     assert film.fps == 30
     assert len(film.cam_keys) == 2
-    assert [item.kwargs["title"] for item in film.items] == [
-        "KEY IDEA 01", "KEY IDEA 02",
-    ]
-    assert film.items[0].kwargs["lines"] == ("The Voyager crossed the heliopause.",)
+    assert len(film.items) == 2
+    assert all(item.kwargs["theme"] == "illustrative" for item in film.items)
+    assert all(item.kwargs["subject"] == "Narration visual" for item in film.items)
     assert film.items[0].kwargs["t_in"] == 0.0
     assert film.items[0].kwargs["t_out"] == 2.0
 
@@ -172,8 +172,8 @@ def test_image_shot_stages_local_asset_and_adds_print_item(tmp_path):
 def test_image_shot_rejects_missing_or_invalid_local_asset(tmp_path):
     doc = make_doc(tmp_path)
     builder = CinematicSkillFilmBuilder(engine_module=fake_engine())
-    with pytest.raises(CinematicSkillFilmBuildError, match="image_path"):
-        builder.build(doc, [CinematicSkillShot(1, kind="image")])
+    fallback = builder.build(doc, [CinematicSkillShot(1, kind="image")])
+    assert fallback.items[0].kwargs["theme"] == "illustrative"
     with pytest.raises(CinematicSkillFilmBuildError, match="unavailable"):
         builder.build(
             doc,
@@ -213,7 +213,7 @@ def test_evidence_shot_uses_native_print_and_film_frame_overlay(tmp_path):
         [CinematicSkillShot(1, kind="evidence", title="ARCHIVAL PHOTO", image_path=str(source))],
     )
 
-    # The builder also emits the untouched second narration line's default card.
+    # The builder also emits an animated procedural fallback for the untouched second line.
     assert len(film.items) == 3
     print_item, frame_item = film.items[:2]
     assert print_item.kwargs["paper"] is True
