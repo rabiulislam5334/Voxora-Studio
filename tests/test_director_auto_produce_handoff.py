@@ -58,7 +58,7 @@ def test_handoff_maps_approved_current_plan_to_existing_shot_contract():
         plan, **_args(script, source, doc)
     )
     assert [shot.line_id for shot in shots] == [1, 2]
-    assert all(shot.kind in {"image", "title"} for shot in shots)
+    assert all(shot.kind in {"image", "title", "diagram"} for shot in shots)
     assert shots[0].body == ("Why does the planet move?",)
 
 
@@ -172,3 +172,17 @@ def test_handoff_routes_map_intent_to_dedicated_map_scene_kind():
 
     assert shots[0].kind == "map"
     assert shots[0].camera_preset == "map_wide"
+
+
+
+def test_handoff_routes_diagram_intent_to_dedicated_diagram_scene_kind():
+    script, source, plan, doc = _fixture()
+    diagram_shot = replace(plan.shots[1], intent=DirectorIntent.DIAGRAM)
+    diagram_plan = replace(plan, shots=(plan.shots[0], diagram_shot))
+
+    shots = build_cinematic_skill_handoff(
+        diagram_plan, **_args(script, source, doc)
+    )
+
+    assert shots[1].kind == "diagram"
+    assert shots[1].camera_preset == "diagram_focus"
