@@ -27,6 +27,7 @@ from app.universal.director_auto_produce_handoff import (
     DirectorHandoffError,
     build_cinematic_skill_handoff,
 )
+from app.universal.production_director import DirectorIntent
 from app.universal.character_action_auto_produce import (
     CharacterActionAutoProduceError,
     CharacterActionOverlay,
