@@ -75,6 +75,16 @@ def render_character_action_overlays(
         raise CharacterActionAutoProduceError("character overlay workspace must not be a symbolic link")
     root.mkdir(parents=True, exist_ok=True)
     renderer = motion_renderer or MotionRasterRenderer()
+    render_cancel = cancel
+    if cancel is not None and not isinstance(cancel, bool):
+        if callable(getattr(cancel, "is_set", None)) or callable(cancel):
+            render_cancel = cancel
+        elif hasattr(cancel, "cancelled"):
+            render_cancel = lambda: bool(cancel.cancelled)
+        else:
+            raise CharacterActionAutoProduceError(
+                "cancel must be a boolean, callable, event-like object, or CancelToken"
+            )
     if not callable(getattr(renderer, "render_sequence", None)):
         raise CharacterActionAutoProduceError("motion_renderer must provide render_sequence(...)")
     if not callable(getattr(ffmpeg, "require", None)) or not callable(getattr(ffmpeg, "run_args", None)):
@@ -132,7 +142,7 @@ def render_character_action_overlays(
                 asset_paths=action.asset_paths,
                 destination_dir=sequence_dir,
                 on_progress=report if on_progress else None,
-                cancel=cancel,
+                cancel=render_cancel,
             )
             if rendered.frame_count != frame_count or len(rendered.frame_paths) != frame_count:
                 raise CharacterActionAutoProduceError("motion renderer returned an incomplete frame sequence")
