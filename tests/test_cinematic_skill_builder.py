@@ -282,12 +282,12 @@ def test_diagram_shot_uses_clean_unpinned_visual_sheet_and_focus_camera(tmp_path
     assert film.cam_keys[0][3] == 1.08
 
 
-def test_diagram_shot_requires_a_verified_visual_asset(tmp_path):
+def test_diagram_shot_without_verified_asset_uses_abstract_diagram_motion(tmp_path):
     doc = make_doc(tmp_path)
-    with pytest.raises(CinematicSkillFilmBuildError, match="diagram shots require"):
-        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
-            doc, [CinematicSkillShot(1, kind="diagram")],
-        )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="diagram")],
+    )
+    assert film.items[0].kwargs["theme"] == "diagram"
 
 
 def test_timeline_shot_uses_verified_visual_sheet_and_wide_camera(tmp_path):
@@ -310,12 +310,12 @@ def test_timeline_shot_uses_verified_visual_sheet_and_wide_camera(tmp_path):
     assert film.cam_keys[0][3] == 0.92
 
 
-def test_timeline_shot_requires_a_verified_visual_asset(tmp_path):
+def test_timeline_shot_without_verified_asset_uses_abstract_timeline_motion(tmp_path):
     doc = make_doc(tmp_path)
-    with pytest.raises(CinematicSkillFilmBuildError, match="timeline shots require"):
-        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
-            doc, [CinematicSkillShot(1, kind="timeline")],
-        )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="timeline")],
+    )
+    assert film.items[0].kwargs["theme"] == "timeline"
 def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path):
     source = tmp_path / "layered-character-background.png"
     Image.new("RGBA", (640, 360), (20, 30, 40, 255)).save(source)
@@ -330,7 +330,7 @@ def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path
     )
 
     # The fixture has a second narration line without an explicit shot, so
-    # the builder correctly emits its default card after this base visual.
+    # the builder correctly emits its default procedural scene after this base visual.
     assert len(film.items) == 2
     visual = film.items[0]
     assert visual.kwargs["pin"] is False
@@ -343,12 +343,12 @@ def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path
     assert staged.is_file()
 
 
-def test_character_action_shot_requires_a_base_visual_asset(tmp_path):
+def test_character_action_without_base_visual_uses_abstract_motion_backdrop(tmp_path):
     doc = make_doc(tmp_path)
-    with pytest.raises(CinematicSkillFilmBuildError, match="character_action shots require"):
-        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
-            doc, [CinematicSkillShot(1, kind="character_action")],
-        )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="character_action")],
+    )
+    assert film.items[0].kwargs["theme"] == "character_action"
 
 
 
