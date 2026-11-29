@@ -127,7 +127,7 @@ def test_director_rejects_empty_script_and_invalid_config():
 
 
 def test_director_only_routes_explicit_walking_verbs_to_walk_cycle():
-    walked = segment_narration("The explorer walked across the quiet bridge.", source_id="walk-action")
+    walked = segment_narration("The explorer walked slowly.", source_id="walk-action")
     walked_plan = ProductionDirector().create_plan(walked, profile())
     assert walked_plan.shots[0].intent is DirectorIntent.CHARACTER_ACTION
     assert "walk_cycle" in walked_plan.shots[0].action_cues
