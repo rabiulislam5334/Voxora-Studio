@@ -512,7 +512,7 @@ def test_director_element_tracks_animate_film_visual_and_restore_base_state(tmp_
     tracks = (
         MotionTrack(
             "visual-x", "element", "visual", "x",
-            (MotionKeyframe(0, 0.5), MotionKeyframe(30, 0.6)),
+            (MotionKeyframe(0, 0.109375), MotionKeyframe(30, 0.159375)),
         ),
         MotionTrack(
             "visual-width", "element", "visual", "width",
@@ -543,7 +543,7 @@ def test_director_element_tracks_animate_film_visual_and_restore_base_state(tmp_
     animated.draw(canvas, None, 0.5)
 
     drawn = base.drawn[-1]
-    assert drawn[1] == pytest.approx(original[0] + 160.0)
+    assert drawn[1] == pytest.approx(original[0] + 80.0)
     assert drawn[2] == pytest.approx(original[1])
     assert drawn[3] == pytest.approx(2250.0)
     assert drawn[4] == pytest.approx(5.0)
