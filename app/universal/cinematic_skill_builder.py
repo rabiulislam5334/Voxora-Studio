@@ -20,6 +20,120 @@ from app.universal.motion import SceneMotion, evaluate_scene_motion
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
 
+class _AnimatedFilmPrint:
+    """Apply one shot's normalized element tracks to its single Film visual.
+
+    The Film builder currently binds one primary visual per Director shot. The
+    stable element target ID for that visual is therefore "visual". x/y follow
+    the composition contract's normalized top-left origin; width is normalized
+    to the 3200-world-unit canvas. The wrapper keeps the upstream Print
+    implementation intact and evaluates motion per render frame. A missing
+    bounds value deliberately disables stale static bounds culling while moving.
+    """
+
+    SUPPORTED_PROPERTIES = frozenset({"x", "y", "width", "rotation_degrees", "opacity"})
+    WORLD_WIDTH = 3200.0
+    WORLD_HEIGHT = 1800.0
+
+    def __init__(self, item, motion, *, start_seconds, fps):
+        self.item = item
+        self.motion = motion
+        self.start_seconds = float(start_seconds)
+        self.fps = int(fps)
+        self.z = item.z
+        self.t_in = item.t_in
+        self.t_out = item.t_out
+        self.sfx = item.sfx
+        self._base = (item.x, item.y, item.w, item.rot)
+        self._last_transform = self._base
+
+    def __getattr__(self, name):
+        return getattr(self.item, name)
+
+    @property
+    def x(self):
+        return self._last_transform[0]
+
+    @property
+    def y(self):
+        return self._last_transform[1]
+
+    @property
+    def w(self):
+        return self._last_transform[2]
+
+    @property
+    def rot(self):
+        return self._last_transform[3]
+
+    def outer(self, res):
+        original = (self.item.x, self.item.y, self.item.w, self.item.rot)
+        try:
+            self.item.x, self.item.y, self.item.w, self.item.rot = self._last_transform
+            return self.item.outer(res)
+        finally:
+            self.item.x, self.item.y, self.item.w, self.item.rot = original
+
+    def visible(self, t):
+        return self.item.visible(t)
+
+    def bounds(self, res):
+        return None
+
+    def cues(self):
+        return self.item.cues()
+
+    def shakes(self):
+        return self.item.shakes()
+
+    def draw(self, canvas, res, t):
+        frame = int(max(0, round((t - self.start_seconds) * self.fps)))
+        frame = min(frame, self.motion.duration_frames - 1)
+        evaluated = evaluate_scene_motion(self.motion, frame)
+        x, y, width, rotation = self._base
+        opacity = 1.0
+        x_position = y_position = None
+        width_fraction = width / self.WORLD_WIDTH
+        for value in evaluated.values:
+            prop = value.property_name
+            if prop == "x":
+                x_position = value.value
+            elif prop == "y":
+                y_position = value.value
+            elif prop == "width":
+                width_fraction = value.value
+                width = self.WORLD_WIDTH * value.value
+            elif prop == "rotation_degrees":
+                rotation = value.value
+            elif prop == "opacity":
+                opacity = value.value
+
+        if x_position is not None:
+            x = self._base[0] + (x_position + width_fraction / 2 - 0.5) * self.WORLD_WIDTH
+        if y_position is not None:
+            _, base_height = self.item.size(res)
+            height_fraction = base_height / self.WORLD_HEIGHT
+            y = self._base[1] + (y_position + height_fraction / 2 - 0.5) * self.WORLD_HEIGHT
+
+        self._last_transform = (x, y, width, rotation)
+        original = (self.item.x, self.item.y, self.item.w, self.item.rot)
+        try:
+            self.item.x, self.item.y, self.item.w, self.item.rot = x, y, width, rotation
+            if opacity < 1.0:
+                if opacity <= 0:
+                    return
+                canvas.saveLayerAlpha(None, int(round(255 * opacity)))
+                try:
+                    self.item.draw(canvas, res, t)
+                finally:
+                    canvas.restore()
+            else:
+                self.item.draw(canvas, res, t)
+        finally:
+            self.item.x, self.item.y, self.item.w, self.item.rot = original
+
+
+
 
 @dataclass(frozen=True)
 class CinematicSkillShot:
@@ -382,11 +496,41 @@ class CinematicSkillFilmBuilder:
                     paper=(shot.kind == "evidence"), pin=(shot.kind == "image"),
                     label=shot.title or None, aspect=aspect,
                 )
-                film.add(print_item)
+                element_tracks = tuple(
+                    track for track in (shot.scene_motion.tracks if shot.scene_motion else ())
+                    if track.target_type == "element"
+                )
+                if element_tracks:
+                    unsupported_targets = sorted({
+                        track.target_id for track in element_tracks
+                        if track.target_id != "visual"
+                    })
+                    if unsupported_targets:
+                        raise CinematicSkillFilmBuildError(
+                            "Director element motion targets must use the stable 'visual' ID "
+                            "for this one-visual-per-shot Film adapter; unsupported targets: "
+                            + ", ".join(unsupported_targets)
+                        )
+                    unsupported_properties = sorted({
+                        track.property_name for track in element_tracks
+                        if track.property_name not in _AnimatedFilmPrint.SUPPORTED_PROPERTIES
+                    })
+                    if unsupported_properties:
+                        raise CinematicSkillFilmBuildError(
+                            "Film Print cannot safely apply Director element properties: "
+                            + ", ".join(unsupported_properties)
+                        )
+                    film_visual = _AnimatedFilmPrint(
+                        print_item, shot.scene_motion,
+                        start_seconds=line.start_seconds, fps=fps,
+                    )
+                else:
+                    film_visual = print_item
+                film.add(film_visual)
                 if shot.kind == "evidence":
-                    # Native film-strip overlay distinguishes archival exhibits from cards.
+                    # Keep the film-strip overlay attached to the animated print.
                     film.add(engine.FilmFrame(
-                        print_item,
+                        film_visual,
                         t_in=min(line.end_seconds, line.start_seconds + 0.35),
                         t_out=line.end_seconds,
                     ))

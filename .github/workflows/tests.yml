@@ -48,8 +48,25 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install FFmpeg and FFprobe
-        run: choco install ffmpeg --yes --no-progress
         shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installed = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            Write-Host "Installing FFmpeg (attempt $attempt/3)..."
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -eq 0) {
+              $installed = $true
+              break
+            }
+            if ($attempt -lt 3) {
+              Write-Warning "Chocolatey install failed; retrying after transient feed/network error."
+              Start-Sleep -Seconds (10 * $attempt)
+            }
+          }
+          if (-not $installed) {
+            throw "FFmpeg installation failed after 3 attempts."
+          }
       - name: Verify FFmpeg and FFprobe
         run: |
           Get-Command ffmpeg

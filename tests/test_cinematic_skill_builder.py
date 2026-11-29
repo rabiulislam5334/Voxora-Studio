@@ -444,3 +444,153 @@ def test_director_scene_motion_rejects_wrong_shot_provenance(tmp_path):
                 1, director_shot_id="shot-motion-002", scene_motion=motion,
             )],
         )
+
+
+
+def _scene_motion_for_shot(shot_id, element_tracks):
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    camera_zoom = MotionTrack(
+        "camera-zoom", "camera", "camera", "zoom",
+        (MotionKeyframe(0, 1.0), MotionKeyframe(59, 1.0)),
+    )
+    return SceneMotion(
+        scene_id, 60, (camera_zoom, *element_tracks),
+        extra={"director_shot_id": shot_id},
+    )
+
+
+class _MotionCanvas:
+    def __init__(self):
+        self.layers = []
+        self.restores = 0
+
+    def saveLayerAlpha(self, bounds, alpha):
+        self.layers.append(alpha)
+
+    def restore(self):
+        self.restores += 1
+
+
+class _MotionPrint:
+    z = 10
+
+    def __init__(self, key, **kwargs):
+        self.key = key
+        self.x = kwargs["x"]
+        self.y = kwargs["y"]
+        self.w = kwargs["w"]
+        self.rot = kwargs.get("rot", 0.0)
+        self.t_in = kwargs["t_in"]
+        self.t_out = kwargs["t_out"]
+        self.sfx = True
+        self.drawn = []
+
+    def visible(self, t):
+        return self.t_in <= t < self.t_out + 0.6
+
+    def cues(self):
+        return []
+
+    def shakes(self):
+        return []
+
+    def draw(self, canvas, res, t):
+        self.drawn.append((t, self.x, self.y, self.w, self.rot))
+
+
+def _motion_engine():
+    engine = fake_engine()
+    engine.Print = _MotionPrint
+    return engine
+
+
+def test_director_element_tracks_animate_film_visual_and_restore_base_state(tmp_path):
+    source = tmp_path / "moving-visual.png"
+    Image.new("RGB", (640, 320), (30, 90, 150)).save(source)
+    doc = make_doc(tmp_path)
+    shot_id = "shot-motion-01"
+    tracks = (
+        MotionTrack(
+            "visual-x", "element", "visual", "x",
+            (MotionKeyframe(0, 0.109375), MotionKeyframe(30, 0.159375)),
+        ),
+        MotionTrack(
+            "visual-width", "element", "visual", "width",
+            (MotionKeyframe(0, 0.78125), MotionKeyframe(30, 0.625)),
+        ),
+        MotionTrack(
+            "visual-rotation", "element", "visual", "rotation_degrees",
+            (MotionKeyframe(0, 0.0), MotionKeyframe(30, 10.0)),
+        ),
+        MotionTrack(
+            "visual-opacity", "element", "visual", "opacity",
+            (MotionKeyframe(0, 0.5), MotionKeyframe(30, 1.0)),
+        ),
+    )
+    motion = _scene_motion_for_shot(shot_id, tracks)
+    film = CinematicSkillFilmBuilder(engine_module=_motion_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, kind="image", title="Moving visual", image_path=str(source),
+            director_shot_id=shot_id, scene_motion=motion,
+        )],
+    )
+
+    animated = film.items[0]
+    base = animated.item
+    original = (base.x, base.y, base.w, base.rot)
+    canvas = _MotionCanvas()
+    animated.draw(canvas, None, 0.5)
+
+    drawn = base.drawn[-1]
+    # x is the normalized top-left edge; width changes at the same frame,
+    # so the visual center is -45 world units rather than a relative +80 shift.
+    assert drawn[1] == pytest.approx(-45.0)
+    assert drawn[2] == pytest.approx(original[1])
+    assert drawn[3] == pytest.approx(2250.0)
+    assert drawn[4] == pytest.approx(5.0)
+    assert canvas.layers == [191]
+    assert (base.x, base.y, base.w, base.rot) == original
+    assert animated.bounds(None) is None
+
+
+def test_director_element_motion_rejects_unknown_visual_target(tmp_path):
+    source = tmp_path / "target-visual.png"
+    Image.new("RGB", (640, 320), (30, 90, 150)).save(source)
+    doc = make_doc(tmp_path)
+    shot_id = "shot-motion-02"
+    motion = _scene_motion_for_shot(shot_id, (
+        MotionTrack(
+            "unknown-x", "element", "background-layer", "x",
+            (MotionKeyframe(0, 0.4), MotionKeyframe(59, 0.6)),
+        ),
+    ))
+    with pytest.raises(CinematicSkillFilmBuildError, match="stable 'visual' ID"):
+        CinematicSkillFilmBuilder(engine_module=_motion_engine()).build(
+            doc,
+            [CinematicSkillShot(
+                1, kind="image", image_path=str(source),
+                director_shot_id=shot_id, scene_motion=motion,
+            )],
+        )
+
+
+def test_director_element_motion_rejects_unsupported_print_transform(tmp_path):
+    source = tmp_path / "height-visual.png"
+    Image.new("RGB", (640, 320), (30, 90, 150)).save(source)
+    doc = make_doc(tmp_path)
+    shot_id = "shot-motion-03"
+    motion = _scene_motion_for_shot(shot_id, (
+        MotionTrack(
+            "visual-height", "element", "visual", "height",
+            (MotionKeyframe(0, 0.5), MotionKeyframe(59, 0.7)),
+        ),
+    ))
+    with pytest.raises(CinematicSkillFilmBuildError, match="cannot safely apply.*height"):
+        CinematicSkillFilmBuilder(engine_module=_motion_engine()).build(
+            doc,
+            [CinematicSkillShot(
+                1, kind="image", image_path=str(source),
+                director_shot_id=shot_id, scene_motion=motion,
+            )],
+        )
