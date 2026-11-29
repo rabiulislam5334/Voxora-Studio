@@ -514,6 +514,7 @@ This registry records delivered PR scope, not completion of the entire associate
 | #115 | Deterministic AI Production Director core: scene/shot planning, profile-aware visual prompts and review flags | VXP-10.4 | Rule/keyword heuristics only; no LLM, semantic beat analysis, visual sourcing/generation, animation or render routing |
 | #118 | Approved DirectorPlan → supplied-audio Auto Produce handoff | VXP-10 supporting integration | Reuses existing card/title Film builder; no automatic visual acquisition or Produce UI wiring |
 | #119 | Approved per-shot visual acquisition coordinator: verified local asset selection or explicitly selected still-image generation | VXP-10.5 | CI VERIFIED on Windows + Ubuntu for PR head `d443e3f`; not wired into Auto Produce/Render Orchestrator; no stock-media acquisition, project binding persistence, semantic matching, visual QC or PC verification |
+| #157 | Deterministic per-shot Director camera motion tracks | VXP-10.6 | Renderer-independent SceneMotion contract; Film/Auto Produce integration is the follow-up in progress |
 
 **PR #110:** an earlier shared-project-session implementation remains open in the latest issue listing, while PR #111 is the merged canonical delivery. Treat #110 as superseded/duplicate pending explicit repository cleanup; do not implement or merge a second copy.
 
