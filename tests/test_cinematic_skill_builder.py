@@ -183,6 +183,21 @@ def test_image_shot_rejects_missing_or_invalid_local_asset(tmp_path):
         )
 
 
+
+def test_map_without_verified_still_uses_abstract_map_motion(tmp_path):
+    doc = make_doc(tmp_path)
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(1, kind="map", subject="Route overview")],
+    )
+
+    scene = film.items[0]
+    assert scene.kwargs["theme"] == "map"
+    assert scene.kwargs["subject"] == "Route overview"
+    assert scene.kwargs["t_in"] == 0.0
+    assert scene.kwargs["t_out"] == 2.0
+
+
 def test_director_camera_presets_change_camera_zoom_deterministically(tmp_path):
     doc = make_doc(tmp_path)
     shots = [
