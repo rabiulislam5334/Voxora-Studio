@@ -279,7 +279,7 @@ class CinematicSkillFilmBuilder:
                 raise CinematicSkillFilmBuildError(
                     f"{shot.kind} shots require a verified image_path"
                 )
-            if shot.kind not in {"image", "map", "diagram", "timeline", "evidence"} and shot.image_path is not None:
+            if shot.kind not in {"image", "map", "diagram", "timeline", "evidence", "character_action"} and shot.image_path is not None:
                 raise CinematicSkillFilmBuildError(
                     "image_path is only valid for image, map, diagram, timeline, and evidence shots"
                 )
@@ -292,7 +292,7 @@ class CinematicSkillFilmBuilder:
                 radius=radius, strength=strength,
             )
 
-            if shot.kind in {"image", "map", "diagram", "timeline", "evidence"}:
+            if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"}:
                 key, aspect = self._stage_image(narration_doc, shot.image_path)
                 print_item = engine.Print(
                     key, x=x, y=y, w=2500,
