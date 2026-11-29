@@ -142,8 +142,20 @@ class SuppliedNarrationMuxer:
                 raise CinematicSkillAutoProduceError("final MP4 must contain both video and narration audio")
             if video.codec_name != "h264" or audio.codec_name != "aac":
                 raise CinematicSkillAutoProduceError("final MP4 codecs failed H.264/AAC validation")
-            if video.duration_s is not None and abs(video.duration_s - duration) > (1.0 / fps + 0.04):
+            duration_tolerance = (1.0 / fps) + 0.04
+            if video.duration_s is not None and abs(video.duration_s - duration) > duration_tolerance:
                 raise CinematicSkillAutoProduceError("final video duration does not match the Film timeline")
+            if audio.duration_s is not None and abs(audio.duration_s - duration) > duration_tolerance:
+                raise CinematicSkillAutoProduceError(
+                    "final narration duration does not match the Film timeline"
+                )
+            if (
+                getattr(media, "format_duration_s", None) is not None
+                and abs(media.format_duration_s - duration) > duration_tolerance
+            ):
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 container duration does not match the Film timeline"
+                )
             os.replace(temporary, destination)
             if on_progress:
                 on_progress(1.0, "Supplied narration mux complete")
