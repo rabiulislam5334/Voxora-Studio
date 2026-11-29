@@ -22,7 +22,7 @@ class DirectorHandoffError(ValueError):
 # Auto Produce workflow rather than silently becoming narration text cards.
 _INTENT_KIND = {
     DirectorIntent.QUESTION_REVEAL: "title",
-    DirectorIntent.MAP: "image",
+    DirectorIntent.MAP: "map",
     DirectorIntent.DIAGRAM: "image",
     DirectorIntent.EVIDENCE: "evidence",
     DirectorIntent.TIMELINE: "image",

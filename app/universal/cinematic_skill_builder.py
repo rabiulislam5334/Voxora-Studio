@@ -23,7 +23,7 @@ class CinematicSkillFilmBuildError(ValueError):
 class CinematicSkillShot:
     """Optional visual direction for one narration line.
 
-    kind: card | title | counter | image | evidence. Coordinates are generated
+    kind: card | title | counter | image | map | evidence. Coordinates are generated
     by the builder so callers cannot accidentally create an unbounded layout.
     """
 
@@ -44,7 +44,7 @@ class CinematicSkillShot:
 class CinematicSkillFilmBuilder:
     """Build an upstream Film from exact Voxora line timings and optional shot cues."""
 
-    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "evidence"})
+    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "map", "evidence"})
     CAMERA_PRESETS = {
         "standard": (1.0, 1750, 0.48),
         "reveal": (1.12, 1500, 0.52),
@@ -275,11 +275,11 @@ class CinematicSkillFilmBuilder:
                     f"unsupported camera preset {shot.camera_preset!r}; "
                     f"choose one of {sorted(self.CAMERA_PRESETS)}"
                 )
-            if shot.kind in {"image", "evidence"} and not shot.image_path:
+            if shot.kind in {"image", "map", "evidence"} and not shot.image_path:
                 raise CinematicSkillFilmBuildError(
                     f"{shot.kind} shots require a verified image_path"
                 )
-            if shot.kind not in {"image", "evidence"} and shot.image_path is not None:
+            if shot.kind not in {"image", "map", "evidence"} and shot.image_path is not None:
                 raise CinematicSkillFilmBuildError(
                     "image_path is only valid for image and evidence shots"
                 )
@@ -292,12 +292,12 @@ class CinematicSkillFilmBuilder:
                 radius=radius, strength=strength,
             )
 
-            if shot.kind in {"image", "evidence"}:
+            if shot.kind in {"image", "map", "evidence"}:
                 key, aspect = self._stage_image(narration_doc, shot.image_path)
                 print_item = engine.Print(
                     key, x=x, y=y, w=2500,
                     t_in=line.start_seconds, t_out=line.end_seconds,
-                    paper=(shot.kind == "evidence"), pin=(shot.kind != "evidence"),
+                    paper=(shot.kind == "evidence"), pin=(shot.kind == "image"),
                     label=shot.title or None, aspect=aspect,
                 )
                 film.add(print_item)
