@@ -454,6 +454,8 @@ class CinematicSkillAutoProduceWorkflow:
             timeline = SimpleNamespace(
                 fps=film.fps, width=width, height=height, total_frames=frame_count,
             )
+            if progress:
+                progress(0.02, "Rendering and assembling MP4")
             character_actions_for_run = tuple(character_actions or ())
             if character_actions_for_run:
                 silent_base = validated["workspace"] / "auto-produce-base-silent.mp4"
