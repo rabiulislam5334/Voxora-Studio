@@ -375,6 +375,56 @@ def test_director_scene_motion_becomes_real_start_and_end_film_camera_keys(tmp_p
     assert start[2] < end[2]  # negative vertical pan moves the visible image up
 
 
+def test_director_scene_motion_preserves_intermediate_camera_keyframes(tmp_path):
+    doc = make_doc(tmp_path)
+    shot_id = "shot-motion-multikey"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id=scene_id,
+        duration_frames=61,
+        tracks=(
+            MotionTrack(
+                "zoom", "camera", "camera", "zoom",
+                (
+                    MotionKeyframe(0, 0.9, "ease_in"),
+                    MotionKeyframe(30, 1.25, "ease_out"),
+                    MotionKeyframe(60, 1.1, "linear"),
+                ),
+            ),
+            MotionTrack(
+                "pan-x", "camera", "camera", "pan_x",
+                (
+                    MotionKeyframe(0, -0.02),
+                    MotionKeyframe(30, 0.04),
+                    MotionKeyframe(60, 0.02),
+                ),
+            ),
+            MotionTrack(
+                "pan-y", "camera", "camera", "pan_y",
+                (
+                    MotionKeyframe(0, 0.01),
+                    MotionKeyframe(30, -0.03),
+                    MotionKeyframe(60, -0.01),
+                ),
+            ),
+        ),
+    )
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(1, director_shot_id=shot_id, scene_motion=motion)],
+    )
+
+    director_keys = film.cam_keys[:3]
+    assert [key[0] for key in director_keys] == pytest.approx([
+        0.0, 1.0, 2.0 - (1.0 / 30.0),
+    ])
+    assert [key[3] for key in director_keys] == pytest.approx([0.9, 1.25, 1.1])
+    assert director_keys[0][1] > director_keys[1][1]
+    assert director_keys[1][1] < director_keys[2][1]
+    assert len(film.cam_keys) == 4  # three Director keys plus the next line
+
+
 def test_director_scene_motion_rejects_wrong_shot_provenance(tmp_path):
     doc = make_doc(tmp_path)
     motion = SceneMotion(
