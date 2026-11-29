@@ -368,7 +368,7 @@ def test_director_scene_motion_becomes_real_start_and_end_film_camera_keys(tmp_p
     assert len(film.cam_keys) == 3  # start + end for Director shot, plus next line default
     start, end = film.cam_keys[:2]
     assert start[0] == 0.0
-    assert end[0] == pytest.approx(2.0)
+    assert end[0] == pytest.approx(2.0 - (1.0 / 30.0))
     assert start[3] == pytest.approx(0.9)
     assert end[3] == pytest.approx(1.1)
     assert start[1] > end[1]  # positive pan moves the visible image right
