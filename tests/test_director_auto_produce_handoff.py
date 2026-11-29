@@ -58,7 +58,7 @@ def test_handoff_maps_approved_current_plan_to_existing_shot_contract():
         plan, **_args(script, source, doc)
     )
     assert [shot.line_id for shot in shots] == [1, 2]
-    assert all(shot.kind in {"image", "title", "diagram", "character_action"} for shot in shots)
+    assert all(shot.kind in {"image", "motion", "diagram", "character_action"} for shot in shots)
     assert shots[0].body == ("Why does the planet move?",)
 
 
