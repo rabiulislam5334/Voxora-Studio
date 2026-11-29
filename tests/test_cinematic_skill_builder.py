@@ -269,3 +269,31 @@ def test_diagram_shot_requires_a_verified_visual_asset(tmp_path):
         CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
             doc, [CinematicSkillShot(1, kind="diagram")],
         )
+
+
+def test_timeline_shot_uses_verified_visual_sheet_and_wide_camera(tmp_path):
+    source = tmp_path / "verified-timeline.png"
+    Image.new("RGB", (1200, 500), (225, 220, 205)).save(source)
+    doc = make_doc(tmp_path)
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, kind="timeline", title="Verified chronology", image_path=str(source),
+            camera_preset="timeline_wide",
+        )],
+    )
+
+    timeline_item = film.items[0]
+    assert timeline_item.kwargs["pin"] is False
+    assert timeline_item.kwargs["paper"] is False
+    assert timeline_item.kwargs["label"] == "Verified chronology"
+    assert film.cam_keys[0][3] == 0.92
+
+
+def test_timeline_shot_requires_a_verified_visual_asset(tmp_path):
+    doc = make_doc(tmp_path)
+    with pytest.raises(CinematicSkillFilmBuildError, match="timeline shots require"):
+        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+            doc, [CinematicSkillShot(1, kind="timeline")],
+        )
