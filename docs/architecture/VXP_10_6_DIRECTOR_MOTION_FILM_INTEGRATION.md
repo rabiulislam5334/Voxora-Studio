@@ -10,6 +10,7 @@ IMPLEMENTATION IN PROGRESS — this slice connects the renderer-independent Dire
 - Reuses the existing narration alignment, visual acquisition, FFmpeg encoder, audio mux and validation path.
 
 ## Delivered in this slice
+- Film camera integration now preserves every authored camera keyframe (including intermediate zoom/pan beats) instead of collapsing each SceneMotion track to only its start/end values. Each keyframe is evaluated through Voxora's motion contract and emitted as a real Film camera spline key.
 - The approved Director handoff now builds a deterministic `SceneMotion` for each narration-backed shot using the actual output FPS.
 - The validated motion is attached to the existing `CinematicSkillShot` contract with shot provenance.
 - The Film builder evaluates the start/end camera tracks and converts normalized pan/zoom into Cinematic Skill world-space camera coordinates.
@@ -26,6 +27,7 @@ IMPLEMENTATION IN PROGRESS — this slice connects the renderer-independent Dire
 - A CI pass does not establish visual-quality or performance acceptance on the user's Windows PC.
 
 ## Focused acceptance
+- Intermediate camera keyframes survive the Director → Film handoff with their frame timing and evaluated zoom/pan values.
 - Handoff attaches deterministic motion tracks to each Director shot and rejects invalid FPS.
 - Film builder evaluates motion and emits distinct start/end camera keys with normalized pan translated to world-space offsets.
 - Adjacent shot boundaries do not receive duplicate camera timestamps.
@@ -34,5 +36,6 @@ IMPLEMENTATION IN PROGRESS — this slice connects the renderer-independent Dire
 - Windows and Ubuntu CI must pass on the exact PR head.
 
 ## Remaining work
+- Extend beyond camera-only motion: route supported element animation tracks to actual Film primitives (position/opacity/rotation/scale) where a safe semantic target mapping exists; keep unsupported targets explicit rather than pretending a still image is animated.
 - Review a short real render on the target PC for direction, crop safety, and motion smoothness.
 - Extend the same renderer handoff to profile-specific shot treatments only after visual acceptance; do not claim automatic artwork generation or full animation from this camera-motion increment.
