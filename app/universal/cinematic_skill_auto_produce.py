@@ -196,10 +196,11 @@ class SuppliedNarrationMuxer:
                 )
             # Freeze detection is advisory: intentional still illustrations can
             # legitimately produce long unchanged intervals in a cinematic edit.
-            if visual_qc.freeze_intervals:
+            freeze_intervals = getattr(visual_qc, "freeze_intervals", ())
+            if freeze_intervals:
                 logging.getLogger(__name__).warning(
                     "Final MP4 visual QC found %s frozen interval(s); longest %.2fs",
-                    visual_qc.freeze_intervals, visual_qc.max_freeze_duration_s,
+                    freeze_intervals, getattr(visual_qc, "max_freeze_duration_s", 0.0),
                 )
             os.replace(temporary, destination)
             if on_progress:
