@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Callable, Optional, Sequence
 
 from app.audio.ffmpeg_tool import FFmpegTool
+from app.audio.visual_qc import inspect_visual_anomalies
 from app.core.exceptions import MediaError
 from app.universal.cinematic_skill_adapter import (
     CinematicSkillRenderCoordinator,
@@ -180,6 +181,25 @@ class SuppliedNarrationMuxer:
             if frame_info.cfr_interval_mismatch_count:
                 raise CinematicSkillAutoProduceError(
                     "final MP4 frame timestamps do not match the requested constant frame rate"
+                )
+            try:
+                visual_qc = inspect_visual_anomalies(self._ffmpeg, temporary, cancel=cancel)
+            except MediaError as exc:
+                raise CinematicSkillAutoProduceError(
+                    f"final MP4 visual inspection failed: {exc}"
+                ) from exc
+            if visual_qc.max_black_duration_s > 0.75:
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 contains a sustained black interval "
+                    f"({visual_qc.max_black_duration_s:.2f}s)"
+                )
+            # Static illustration shots can be intentional. Only reject a freeze
+            # that dominates the whole program, not ordinary still-image scenes.
+            freeze_limit = max(5.0, duration * 0.25)
+            if visual_qc.max_freeze_duration_s > freeze_limit:
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 contains a program-length frozen interval "
+                    f"({visual_qc.max_freeze_duration_s:.2f}s)"
                 )
             os.replace(temporary, destination)
             if on_progress:
