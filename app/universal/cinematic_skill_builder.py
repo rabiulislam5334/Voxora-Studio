@@ -480,16 +480,17 @@ class CinematicSkillFilmBuilder:
                             "Film Print cannot safely apply Director element properties: "
                             + ", ".join(unsupported_properties)
                         )
-                    film.add(_AnimatedFilmPrint(
+                    film_visual = _AnimatedFilmPrint(
                         print_item, shot.scene_motion,
                         start_seconds=line.start_seconds, fps=fps,
-                    ))
+                    )
                 else:
-                    film.add(print_item)
+                    film_visual = print_item
+                film.add(film_visual)
                 if shot.kind == "evidence":
-                    # Native film-strip overlay distinguishes archival exhibits from cards.
+                    # Keep the film-strip overlay attached to the animated print.
                     film.add(engine.FilmFrame(
-                        print_item,
+                        film_visual,
                         t_in=min(line.end_seconds, line.start_seconds + 0.35),
                         t_out=line.end_seconds,
                     ))
