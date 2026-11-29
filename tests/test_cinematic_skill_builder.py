@@ -297,3 +297,34 @@ def test_timeline_shot_requires_a_verified_visual_asset(tmp_path):
         CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
             doc, [CinematicSkillShot(1, kind="timeline")],
         )
+def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path):
+    source = tmp_path / "layered-character-background.png"
+    Image.new("RGBA", (640, 360), (20, 30, 40, 255)).save(source)
+    doc = make_doc(tmp_path)
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, kind="character_action", title="Walking character",
+            image_path=str(source), camera_preset="action",
+        )],
+    )
+
+    assert len(film.items) == 1
+    visual = film.items[0]
+    assert visual.kwargs["pin"] is False
+    assert visual.kwargs["paper"] is False
+    assert visual.kwargs["label"] == "Walking character"
+    assert visual.kwargs["t_in"] == 0.0
+    assert visual.kwargs["t_out"] == 2.0
+    assert film.cam_keys[0][3] == 1.05
+    staged = doc.prep / "photos" / f"{visual.args[0]}.jpg"
+    assert staged.is_file()
+
+
+def test_character_action_shot_requires_a_base_visual_asset(tmp_path):
+    doc = make_doc(tmp_path)
+    with pytest.raises(CinematicSkillFilmBuildError, match="character_action shots require"):
+        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+            doc, [CinematicSkillShot(1, kind="character_action")],
+        )
