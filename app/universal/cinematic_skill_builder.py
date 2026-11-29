@@ -313,43 +313,60 @@ class CinematicSkillFilmBuilder:
                         "Director scene motion must contain at least two frames"
                     )
                 try:
-                    start_motion = evaluate_scene_motion(motion, 0)
-                    end_motion = evaluate_scene_motion(motion, motion.duration_frames - 1)
-                    start_zoom = start_motion.value_for("camera", "camera", "zoom")
-                    end_zoom = end_motion.value_for("camera", "camera", "zoom")
-                    start_pan_x = start_motion.value_for("camera", "camera", "pan_x") or 0.0
-                    end_pan_x = end_motion.value_for("camera", "camera", "pan_x") or 0.0
-                    start_pan_y = start_motion.value_for("camera", "camera", "pan_y") or 0.0
-                    end_pan_y = end_motion.value_for("camera", "camera", "pan_y") or 0.0
-                    if start_zoom is None or end_zoom is None:
+                    camera_tracks = {
+                        track.property_name: track
+                        for track in motion.tracks
+                        if track.target_type == "camera" and track.target_id == "camera"
+                    }
+                    zoom_track = camera_tracks.get("zoom")
+                    if zoom_track is None:
                         raise ValueError("Director motion requires camera zoom keys")
+                    # Preserve every authored camera keyframe, not only the
+                    # endpoints. The Film spline now receives the Director's
+                    # intermediate framing beats as real render-time camera keys.
+                    camera_frames = sorted({
+                        0,
+                        motion.duration_frames - 1,
+                        *(
+                            keyframe.frame
+                            for track in camera_tracks.values()
+                            for keyframe in track.keyframes
+                        ),
+                    })
+                    viewport_width, viewport_height = 3200.0, 1800.0
+                    end_time = min(
+                        line.end_seconds - (1.0 / fps),
+                        line.start_seconds + (motion.duration_frames - 1) / fps,
+                    )
+                    previous_time = None
+                    for frame in camera_frames:
+                        frame_motion = evaluate_scene_motion(motion, frame)
+                        zoom_value = frame_motion.value_for("camera", "camera", "zoom")
+                        if zoom_value is None:
+                            raise ValueError("Director motion requires camera zoom keys")
+                        pan_x = frame_motion.value_for("camera", "camera", "pan_x") or 0.0
+                        pan_y = frame_motion.value_for("camera", "camera", "pan_y") or 0.0
+                        # Keep the final key one output frame before the narration
+                        # boundary. Intermediate keys retain their measured frame.
+                        key_time = (
+                            end_time if frame == motion.duration_frames - 1
+                            else line.start_seconds + frame / fps
+                        )
+                        if key_time > end_time:
+                            key_time = end_time
+                        if previous_time is not None and key_time <= previous_time:
+                            continue
+                        camera_x = x - pan_x * viewport_width / zoom_value
+                        camera_y = y - pan_y * viewport_height / zoom_value
+                        film.shot(
+                            key_time, camera_x, camera_y, zoom_value,
+                            radius=1600.0 / zoom_value, strength=strength,
+                        )
+                        previous_time = key_time
                 except (TypeError, ValueError) as exc:
                     raise CinematicSkillFilmBuildError(
                         f"Director camera motion is invalid: {exc}"
                     ) from exc
-                # Cinematic Skill's camera coordinates are world-space 4K pixels.
-                # Convert normalized frame pan into a camera-center offset; camera
-                # motion is therefore applied by the real Film spline, not metadata.
-                viewport_width, viewport_height = 3200.0, 1800.0
-                start_x = x - start_pan_x * viewport_width / start_zoom
-                end_x = x - end_pan_x * viewport_width / end_zoom
-                start_y = y - start_pan_y * viewport_height / start_zoom
-                end_y = y - end_pan_y * viewport_height / end_zoom
-                # Keep the end key one output frame before the narration
-                # boundary so adjacent shots never create duplicate spline times.
-                end_time = min(
-                    line.end_seconds - (1.0 / fps),
-                    line.start_seconds + (motion.duration_frames - 1) / fps,
-                )
-                film.shot(
-                    line.start_seconds, start_x, start_y, start_zoom,
-                    radius=1600.0 / start_zoom, strength=strength,
-                )
-                if end_time > line.start_seconds:
-                    film.shot(
-                        end_time, end_x, end_y, end_zoom,
-                        radius=1600.0 / end_zoom, strength=strength,
-                    )
 
             if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"}:
                 key, aspect = self._stage_image(narration_doc, shot.image_path)
