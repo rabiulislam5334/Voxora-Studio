@@ -559,6 +559,8 @@ class CinematicSkillFilmBuilder:
                         t_in=line.start_seconds,
                         t_out=line.end_seconds,
                         seed=index + 1,
+                        x=x,
+                        y=y,
                     ))
             elif shot.kind == "card":
                 body = shot.body or (line.caption or line.spoken_text,)
