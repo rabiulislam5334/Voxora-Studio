@@ -18,8 +18,8 @@ class VisualAnomalyInfo:
     max_freeze_duration_s: float
 
 
-_BLACK_DURATION = re.compile(r"black_duration:([0-9]+(?:\\.[0-9]+)?)")
-_FREEZE_DURATION = re.compile(r"freeze_duration:([0-9]+(?:\\.[0-9]+)?)")
+_BLACK_DURATION = re.compile(r"black_duration:([0-9]+(?:\.[0-9]+)?)")
+_FREEZE_DURATION = re.compile(r"freeze_duration:([0-9]+(?:\.[0-9]+)?)")
 
 
 def parse_visual_anomaly_output(output: str) -> VisualAnomalyInfo:
