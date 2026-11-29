@@ -186,3 +186,16 @@ def test_handoff_routes_diagram_intent_to_dedicated_diagram_scene_kind():
 
     assert shots[1].kind == "diagram"
     assert shots[1].camera_preset == "diagram_focus"
+
+
+def test_handoff_routes_timeline_intent_to_dedicated_timeline_scene_kind():
+    script, source, plan, doc = _fixture()
+    timeline_shot = replace(plan.shots[0], intent=DirectorIntent.TIMELINE)
+    timeline_plan = replace(plan, shots=(timeline_shot, *plan.shots[1:]))
+
+    shots = build_cinematic_skill_handoff(
+        timeline_plan, **_args(script, source, doc)
+    )
+
+    assert shots[0].kind == "timeline"
+    assert shots[0].camera_preset == "timeline_wide"
