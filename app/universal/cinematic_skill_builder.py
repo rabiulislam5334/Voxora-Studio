@@ -139,7 +139,7 @@ class _AnimatedFilmPrint:
 class CinematicSkillShot:
     """Optional visual direction for one narration line.
 
-    kind: card | title | counter | image | map | diagram | timeline | evidence | character_action. Coordinates are generated
+    kind: card | title | counter | image | map | diagram | timeline | evidence | character_action | motion. Coordinates are generated
     by the builder so callers cannot accidentally create an unbounded layout.
     """
 
@@ -156,12 +156,15 @@ class CinematicSkillShot:
     image_path: Optional[str] = None
     camera_preset: str = "standard"
     scene_motion: Optional[SceneMotion] = None
+    procedural_theme: Optional[str] = None
+    subject: Optional[str] = None
 
 
 class CinematicSkillFilmBuilder:
     """Build an upstream Film from exact Voxora line timings and optional shot cues."""
 
-    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "map", "diagram", "timeline", "evidence", "character_action"})
+    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "map", "diagram", "timeline", "evidence", "character_action", "motion"})
+    PROCEDURAL_THEMES = frozenset({"question_reveal", "map", "diagram", "evidence", "timeline", "character_action", "environment", "illustrative"})
     CAMERA_PRESETS = {
         "standard": (1.0, 1750, 0.48),
         "reveal": (1.12, 1500, 0.52),
@@ -337,8 +340,8 @@ class CinematicSkillFilmBuilder:
     ):
         """Return an upstream Film; supplied narration timings remain authoritative.
 
-        When shots are omitted, one clean explainer card is generated per measured
-        narration line. Optional emphasis words use only exact doc.W() timestamps.
+        When shots are omitted, one abstract procedural motion scene is generated
+        per measured narration line. Optional emphasis words use exact doc.W() timestamps.
         """
         if not hasattr(narration_doc, "lines") or not hasattr(narration_doc, "duration"):
             raise CinematicSkillFilmBuildError(
@@ -378,9 +381,10 @@ class CinematicSkillFilmBuilder:
         for index, line in enumerate(lines):
             shot = shot_by_id.get(line.line_id, CinematicSkillShot(
                 line_id=line.line_id,
-                kind="card",
-                title=f"KEY IDEA {index + 1:02d}",
-                body=(line.caption or line.spoken_text,),
+                kind="motion",
+                title=f"SCENE {index + 1:02d}",
+                procedural_theme="illustrative",
+                subject="Narration visual",
             ))
             if shot.kind not in self.SUPPORTED_KINDS:
                 raise CinematicSkillFilmBuildError(
@@ -392,13 +396,17 @@ class CinematicSkillFilmBuilder:
                     f"unsupported camera preset {shot.camera_preset!r}; "
                     f"choose one of {sorted(self.CAMERA_PRESETS)}"
                 )
-            if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"} and not shot.image_path:
+            visual_kinds = {
+                "image", "map", "diagram", "timeline", "evidence",
+                "character_action", "motion",
+            }
+            if shot.image_path is not None and shot.kind not in visual_kinds:
                 raise CinematicSkillFilmBuildError(
-                    f"{shot.kind} shots require a verified image_path"
+                    "image_path is only valid for visual shot kinds"
                 )
-            if shot.kind not in {"image", "map", "diagram", "timeline", "evidence", "character_action"} and shot.image_path is not None:
+            if shot.procedural_theme is not None and shot.procedural_theme not in self.PROCEDURAL_THEMES:
                 raise CinematicSkillFilmBuildError(
-                    "image_path is only valid for image, map, diagram, timeline, and evidence shots"
+                    f"unsupported procedural theme {shot.procedural_theme!r}"
                 )
 
             x = index * 3600.0
@@ -488,51 +496,71 @@ class CinematicSkillFilmBuilder:
                         f"Director camera motion is invalid: {exc}"
                     ) from exc
 
-            if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"}:
-                key, aspect = self._stage_image(narration_doc, shot.image_path)
-                print_item = engine.Print(
-                    key, x=x, y=y, w=2500,
-                    t_in=line.start_seconds, t_out=line.end_seconds,
-                    paper=(shot.kind == "evidence"), pin=(shot.kind == "image"),
-                    label=shot.title or None, aspect=aspect,
-                )
-                element_tracks = tuple(
-                    track for track in (shot.scene_motion.tracks if shot.scene_motion else ())
-                    if track.target_type == "element"
-                )
-                if element_tracks:
-                    unsupported_targets = sorted({
-                        track.target_id for track in element_tracks
-                        if track.target_id != "visual"
-                    })
-                    if unsupported_targets:
-                        raise CinematicSkillFilmBuildError(
-                            "Director element motion targets must use the stable 'visual' ID "
-                            "for this one-visual-per-shot Film adapter; unsupported targets: "
-                            + ", ".join(unsupported_targets)
-                        )
-                    unsupported_properties = sorted({
-                        track.property_name for track in element_tracks
-                        if track.property_name not in _AnimatedFilmPrint.SUPPORTED_PROPERTIES
-                    })
-                    if unsupported_properties:
-                        raise CinematicSkillFilmBuildError(
-                            "Film Print cannot safely apply Director element properties: "
-                            + ", ".join(unsupported_properties)
-                        )
-                    film_visual = _AnimatedFilmPrint(
-                        print_item, shot.scene_motion,
-                        start_seconds=line.start_seconds, fps=fps,
+            if shot.kind in visual_kinds:
+                if shot.image_path:
+                    key, aspect = self._stage_image(narration_doc, shot.image_path)
+                    print_item = engine.Print(
+                        key, x=x, y=y, w=2500,
+                        t_in=line.start_seconds, t_out=line.end_seconds,
+                        paper=(shot.kind == "evidence"),
+                        pin=(shot.kind == "image"),
+                        label=shot.title or None, aspect=aspect,
                     )
+                    element_tracks = tuple(
+                        track for track in (shot.scene_motion.tracks if shot.scene_motion else ())
+                        if track.target_type == "element"
+                    )
+                    if element_tracks:
+                        unsupported_targets = sorted({
+                            track.target_id for track in element_tracks
+                            if track.target_id != "visual"
+                        })
+                        if unsupported_targets:
+                            raise CinematicSkillFilmBuildError(
+                                "Director element motion targets must use the stable 'visual' ID "
+                                "for this one-visual-per-shot Film adapter; unsupported targets: "
+                                + ", ".join(unsupported_targets)
+                            )
+                        unsupported_properties = sorted({
+                            track.property_name for track in element_tracks
+                            if track.property_name not in _AnimatedFilmPrint.SUPPORTED_PROPERTIES
+                        })
+                        if unsupported_properties:
+                            raise CinematicSkillFilmBuildError(
+                                "Film Print cannot safely apply Director element properties: "
+                                + ", ".join(unsupported_properties)
+                            )
+                        film_visual = _AnimatedFilmPrint(
+                            print_item, shot.scene_motion,
+                            start_seconds=line.start_seconds, fps=fps,
+                        )
+                    else:
+                        film_visual = print_item
+                    film.add(film_visual)
+                    if shot.kind == "evidence":
+                        film.add(engine.FilmFrame(
+                            film_visual,
+                            t_in=min(line.end_seconds, line.start_seconds + 0.35),
+                            t_out=line.end_seconds,
+                        ))
                 else:
-                    film_visual = print_item
-                film.add(film_visual)
-                if shot.kind == "evidence":
-                    # Keep the film-strip overlay attached to the animated print.
-                    film.add(engine.FilmFrame(
-                        film_visual,
-                        t_in=min(line.end_seconds, line.start_seconds + 0.35),
+                    element_tracks = tuple(
+                        track for track in (shot.scene_motion.tracks if shot.scene_motion else ())
+                        if track.target_type == "element"
+                    )
+                    if element_tracks:
+                        raise CinematicSkillFilmBuildError(
+                            "element motion requires a resolved visual layer; "
+                            "procedural fallback supports scene-camera motion only"
+                        )
+                    film.add(engine.ProceduralScene(
+                        theme=shot.procedural_theme or (shot.kind if shot.kind in self.PROCEDURAL_THEMES else "illustrative"),
+                        subject=shot.subject or shot.title or "",
+                        t_in=line.start_seconds,
                         t_out=line.end_seconds,
+                        seed=index + 1,
+                        x=x,
+                        y=y,
                     ))
             elif shot.kind == "card":
                 body = shot.body or (line.caption or line.spoken_text,)

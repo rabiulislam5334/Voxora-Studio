@@ -22,7 +22,7 @@ class DirectorHandoffError(ValueError):
 # VXP-10.5 before the Film is built; unresolved shots are rejected by the
 # Auto Produce workflow rather than silently becoming narration text cards.
 _INTENT_KIND = {
-    DirectorIntent.QUESTION_REVEAL: "title",
+    DirectorIntent.QUESTION_REVEAL: "motion",
     DirectorIntent.MAP: "map",
     DirectorIntent.DIAGRAM: "diagram",
     DirectorIntent.EVIDENCE: "evidence",
@@ -166,5 +166,7 @@ def build_cinematic_skill_handoff(
             director_shot_id=shot.shot_id,
             camera_preset=_INTENT_CAMERA_PRESET[shot.intent],
             scene_motion=scene_motion,
+            procedural_theme=shot.intent.value,
+            subject=shot.shot_type.replace("_", " "),
         ))
     return tuple(result)

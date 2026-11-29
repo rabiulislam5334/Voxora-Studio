@@ -46,6 +46,7 @@ def fake_engine():
         Counter=FakeItem,
         Print=FakeItem,
         FilmFrame=FakeItem,
+        ProceduralScene=FakeItem,
     )
 
 
@@ -68,19 +69,20 @@ def make_doc(tmp_path):
     )
 
 
-def test_builds_one_narration_synchronised_card_per_line(tmp_path):
+def test_builds_one_animated_procedural_scene_per_narration_line_by_default(tmp_path):
     doc = make_doc(tmp_path)
     film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(doc)
 
     assert film.duration == 4.0
     assert film.fps == 30
     assert len(film.cam_keys) == 2
-    assert [item.kwargs["title"] for item in film.items] == [
-        "KEY IDEA 01", "KEY IDEA 02",
-    ]
-    assert film.items[0].kwargs["lines"] == ("The Voyager crossed the heliopause.",)
+    assert len(film.items) == 2
+    assert all(item.kwargs["theme"] == "illustrative" for item in film.items)
+    assert all(item.kwargs["subject"] == "Narration visual" for item in film.items)
     assert film.items[0].kwargs["t_in"] == 0.0
     assert film.items[0].kwargs["t_out"] == 2.0
+    assert film.items[0].kwargs["x"] == 0.0
+    assert film.items[1].kwargs["x"] == 3600.0
 
 
 def test_explicit_counter_shot_requires_and_uses_integer_value(tmp_path):
@@ -172,8 +174,8 @@ def test_image_shot_stages_local_asset_and_adds_print_item(tmp_path):
 def test_image_shot_rejects_missing_or_invalid_local_asset(tmp_path):
     doc = make_doc(tmp_path)
     builder = CinematicSkillFilmBuilder(engine_module=fake_engine())
-    with pytest.raises(CinematicSkillFilmBuildError, match="image_path"):
-        builder.build(doc, [CinematicSkillShot(1, kind="image")])
+    fallback = builder.build(doc, [CinematicSkillShot(1, kind="image")])
+    assert fallback.items[0].kwargs["theme"] == "illustrative"
     with pytest.raises(CinematicSkillFilmBuildError, match="unavailable"):
         builder.build(
             doc,
@@ -181,6 +183,21 @@ def test_image_shot_rejects_missing_or_invalid_local_asset(tmp_path):
                 1, kind="image", image_path=str(tmp_path / "missing.png"),
             )],
         )
+
+
+
+def test_map_without_verified_still_uses_abstract_map_motion(tmp_path):
+    doc = make_doc(tmp_path)
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(1, kind="map", subject="Route overview")],
+    )
+
+    scene = film.items[0]
+    assert scene.kwargs["theme"] == "map"
+    assert scene.kwargs["subject"] == "Route overview"
+    assert scene.kwargs["t_in"] == 0.0
+    assert scene.kwargs["t_out"] == 2.0
 
 
 def test_director_camera_presets_change_camera_zoom_deterministically(tmp_path):
@@ -213,7 +230,7 @@ def test_evidence_shot_uses_native_print_and_film_frame_overlay(tmp_path):
         [CinematicSkillShot(1, kind="evidence", title="ARCHIVAL PHOTO", image_path=str(source))],
     )
 
-    # The builder also emits the untouched second narration line's default card.
+    # The builder also emits an animated procedural fallback for the untouched second line.
     assert len(film.items) == 3
     print_item, frame_item = film.items[:2]
     assert print_item.kwargs["paper"] is True
@@ -265,12 +282,12 @@ def test_diagram_shot_uses_clean_unpinned_visual_sheet_and_focus_camera(tmp_path
     assert film.cam_keys[0][3] == 1.08
 
 
-def test_diagram_shot_requires_a_verified_visual_asset(tmp_path):
+def test_diagram_shot_without_verified_asset_uses_abstract_diagram_motion(tmp_path):
     doc = make_doc(tmp_path)
-    with pytest.raises(CinematicSkillFilmBuildError, match="diagram shots require"):
-        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
-            doc, [CinematicSkillShot(1, kind="diagram")],
-        )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="diagram")],
+    )
+    assert film.items[0].kwargs["theme"] == "diagram"
 
 
 def test_timeline_shot_uses_verified_visual_sheet_and_wide_camera(tmp_path):
@@ -293,12 +310,12 @@ def test_timeline_shot_uses_verified_visual_sheet_and_wide_camera(tmp_path):
     assert film.cam_keys[0][3] == 0.92
 
 
-def test_timeline_shot_requires_a_verified_visual_asset(tmp_path):
+def test_timeline_shot_without_verified_asset_uses_abstract_timeline_motion(tmp_path):
     doc = make_doc(tmp_path)
-    with pytest.raises(CinematicSkillFilmBuildError, match="timeline shots require"):
-        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
-            doc, [CinematicSkillShot(1, kind="timeline")],
-        )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="timeline")],
+    )
+    assert film.items[0].kwargs["theme"] == "timeline"
 def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path):
     source = tmp_path / "layered-character-background.png"
     Image.new("RGBA", (640, 360), (20, 30, 40, 255)).save(source)
@@ -313,7 +330,7 @@ def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path
     )
 
     # The fixture has a second narration line without an explicit shot, so
-    # the builder correctly emits its default card after this base visual.
+    # the builder correctly emits its default procedural scene after this base visual.
     assert len(film.items) == 2
     visual = film.items[0]
     assert visual.kwargs["pin"] is False
@@ -326,12 +343,12 @@ def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path
     assert staged.is_file()
 
 
-def test_character_action_shot_requires_a_base_visual_asset(tmp_path):
+def test_character_action_without_base_visual_uses_abstract_motion_backdrop(tmp_path):
     doc = make_doc(tmp_path)
-    with pytest.raises(CinematicSkillFilmBuildError, match="character_action shots require"):
-        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
-            doc, [CinematicSkillShot(1, kind="character_action")],
-        )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="character_action")],
+    )
+    assert film.items[0].kwargs["theme"] == "character_action"
 
 
 

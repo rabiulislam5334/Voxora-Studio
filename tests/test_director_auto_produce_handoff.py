@@ -58,7 +58,7 @@ def test_handoff_maps_approved_current_plan_to_existing_shot_contract():
         plan, **_args(script, source, doc)
     )
     assert [shot.line_id for shot in shots] == [1, 2]
-    assert all(shot.kind in {"image", "title", "diagram", "character_action"} for shot in shots)
+    assert all(shot.kind in {"image", "motion", "diagram", "character_action"} for shot in shots)
     assert shots[0].body == ("Why does the planet move?",)
 
 
@@ -146,6 +146,7 @@ def test_handoff_maps_director_intents_to_profile_safe_camera_presets():
     shots = build_cinematic_skill_handoff(plan, **_args(script, source, doc))
     assert shots[0].camera_preset == "reveal"
     assert shots[0].scene_motion is not None
+    assert shots[0].procedural_theme == plan.shots[0].intent.value
     assert shots[0].scene_motion.extra["director_shot_id"] == plan.shots[0].shot_id
     assert {track.property_name for track in shots[0].scene_motion.tracks} == {"zoom", "pan_x", "pan_y"}
     assert shots[1].camera_preset == "diagram_focus"
