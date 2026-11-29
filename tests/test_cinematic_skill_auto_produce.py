@@ -169,6 +169,12 @@ def test_muxer_uses_supplied_audio_and_pads_only_tail_to_frame_duration(tmp_path
             cfr_interval_mismatch_count=0,
         ),
     )
+    monkeypatch.setattr(
+        "app.universal.cinematic_skill_auto_produce.inspect_visual_anomalies",
+        lambda ffmpeg, path, cancel=None: SimpleNamespace(
+            max_black_duration_s=0.0, max_freeze_duration_s=0.0,
+        ),
+    )
 
     result = SuppliedNarrationMuxer(ffmpeg).render(
         silent, narration, object(), destination,
