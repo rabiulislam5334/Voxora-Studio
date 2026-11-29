@@ -26,7 +26,7 @@ _INTENT_KIND = {
     DirectorIntent.DIAGRAM: "diagram",
     DirectorIntent.EVIDENCE: "evidence",
     DirectorIntent.TIMELINE: "timeline",
-    DirectorIntent.CHARACTER_ACTION: "image",
+    DirectorIntent.CHARACTER_ACTION: "character_action",
     DirectorIntent.ENVIRONMENT: "image",
     DirectorIntent.ILLUSTRATIVE: "image",
 }

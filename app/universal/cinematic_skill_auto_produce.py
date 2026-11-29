@@ -7,13 +7,14 @@ It intentionally does not invoke TTS, paid APIs, or remote services.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from app.audio.ffmpeg_tool import FFmpegTool
 from app.universal.cinematic_skill_adapter import (
@@ -25,6 +26,11 @@ from app.universal.cinematic_skill_builder import CinematicSkillFilmBuilder
 from app.universal.director_auto_produce_handoff import (
     DirectorHandoffError,
     build_cinematic_skill_handoff,
+)
+from app.universal.character_action_auto_produce import (
+    CharacterActionAutoProduceError,
+    CharacterActionOverlay,
+    render_character_action_overlays,
 )
 from app.universal.director_visual_acquisition import (
     DirectorVisualResolution,
@@ -205,6 +211,7 @@ class CinematicSkillAutoProduceWorkflow:
         visual_provider_id: Optional[str] = None,
         allow_network: bool = False,
         allow_api_key: bool = False,
+        character_actions: Optional[Sequence[CharacterActionOverlay]] = None,
         cancel: Optional[CancelToken] = None,
         on_progress: Optional[Callable[[float, str], None]] = None,
     ) -> CinematicSkillAutoProduceResult:
@@ -234,6 +241,10 @@ class CinematicSkillAutoProduceWorkflow:
                 raise CinematicSkillAutoProduceError(
                     "visual generation options require both profile and asset_library"
                 )
+            if character_actions is not None and not isinstance(character_actions, (tuple, list)):
+                raise CinematicSkillAutoProduceError("character_actions must be a sequence of CharacterActionOverlay values")
+            if character_actions and director_plan is None:
+                raise CinematicSkillAutoProduceError("character_actions require an approved DirectorPlan")
             if not isinstance(allow_network, bool) or not isinstance(allow_api_key, bool):
                 raise CinematicSkillAutoProduceError("visual network/API-key consent flags must be booleans")
             if progress:
@@ -306,6 +317,19 @@ class CinematicSkillAutoProduceWorkflow:
                     raise CinematicSkillAutoProduceError(
                         f"Director plan cannot enter Auto Produce: {exc}"
                     ) from exc
+                character_shot_ids = {
+                    item.director_shot_id for item in director_shots
+                    if item.kind == "character_action"
+                }
+                supplied_character_ids = {
+                    item.director_shot_id for item in (character_actions or ())
+                    if isinstance(item, CharacterActionOverlay)
+                }
+                if character_shot_ids != supplied_character_ids and (character_shot_ids or supplied_character_ids):
+                    raise CinematicSkillAutoProduceError(
+                        "every CHARACTER_ACTION shot requires exactly one explicit layered CharacterActionOverlay; "
+                        "a flattened still image is not an animation rig"
+                    )
                 if profile is not None:
                     if getattr(profile, "profile_id", None) != profile_id:
                         raise CinematicSkillAutoProduceError(
@@ -408,6 +432,7 @@ class CinematicSkillAutoProduceWorkflow:
                 "doc": doc,
                 "film": film,
                 "visual_resolution": visual_resolution,
+                "director_shots": tuple(director_shots) if director_plan is not None else (),
             }
 
         def render_video(context, outputs, token, progress):
@@ -418,26 +443,97 @@ class CinematicSkillAutoProduceWorkflow:
             timeline = SimpleNamespace(
                 fps=film.fps, width=width, height=height, total_frames=frame_count,
             )
-            if progress:
-                progress(0.02, "Rendering and assembling MP4")
-            render = self._renderer.render(
-                film,
-                destination,
-                width=width,
-                height=height,
-                doc=prepared["doc"],
-                narration_wav=validated["audio_path"],
-                audio_settings=object(),
-                timeline_plan=timeline,
-                audio_muxer=SuppliedNarrationMuxer(self._ffmpeg),
-                cancel=token,
-                on_progress=(
-                    (lambda fraction, message: progress(
-                        0.02 + 0.98 * max(0.0, min(1.0, float(fraction))),
-                        message,
-                    )) if progress else None
-                ),
-            )
+            character_actions_for_run = tuple(character_actions or ())
+            if character_actions_for_run:
+                silent_base = validated["workspace"] / "auto-produce-base-silent.mp4"
+                render = self._renderer.render(
+                    film,
+                    silent_base,
+                    width=width,
+                    height=height,
+                    doc=prepared["doc"],
+                    cancel=token,
+                    on_progress=(
+                        (lambda fraction, message: progress(
+                            0.02 + 0.58 * max(0.0, min(1.0, float(fraction))), message,
+                        )) if progress else None
+                    ),
+                )
+                intervals = {}
+                lines_by_shot = {}
+                for shot in prepared.get("director_shots", ()):
+                    if shot.kind == "character_action":
+                        lines_by_shot.setdefault(shot.director_shot_id, []).append(shot.line_id)
+                for shot_id, line_ids in lines_by_shot.items():
+                    intervals[shot_id] = tuple(
+                        (prepared["doc"].lines[line_id].start_seconds,
+                         prepared["doc"].lines[line_id].end_seconds)
+                        for line_id in line_ids
+                    )
+                try:
+                    overlaid = render_character_action_overlays(
+                        silent_base,
+                        character_actions_for_run,
+                        shot_intervals=intervals,
+                        workspace=validated["workspace"] / "character-actions",
+                        ffmpeg=self._ffmpeg,
+                        fps=fps,
+                        width=width,
+                        height=height,
+                        cancel=token,
+                        on_progress=(
+                            (lambda fraction, message: progress(
+                                0.60 + 0.20 * max(0.0, min(1.0, float(fraction))), message,
+                            )) if progress else None
+                        ),
+                    )
+                except CharacterActionAutoProduceError as exc:
+                    raise CinematicSkillAutoProduceError(
+                        f"Character action rendering failed: {exc}"
+                    ) from exc
+                mux_result = SuppliedNarrationMuxer(self._ffmpeg).render(
+                    overlaid,
+                    validated["audio_path"],
+                    object(),
+                    Path(destination),
+                    timeline,
+                    cancel=token,
+                    on_progress=(
+                        (lambda fraction, message: progress(
+                            0.80 + 0.20 * max(0.0, min(1.0, float(fraction))), message,
+                        )) if progress else None
+                    ),
+                )
+                digest = hashlib.sha256()
+                with Path(destination).open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                render = replace(
+                    render,
+                    destination=Path(destination),
+                    output_sha256=digest.hexdigest(),
+                    codec=mux_result.video_codec,
+                    audio_included=True,
+                )
+            else:
+                render = self._renderer.render(
+                    film,
+                    destination,
+                    width=width,
+                    height=height,
+                    doc=prepared["doc"],
+                    narration_wav=validated["audio_path"],
+                    audio_settings=object(),
+                    timeline_plan=timeline,
+                    audio_muxer=SuppliedNarrationMuxer(self._ffmpeg),
+                    cancel=token,
+                    on_progress=(
+                        (lambda fraction, message: progress(
+                            0.02 + 0.98 * max(0.0, min(1.0, float(fraction))),
+                            message,
+                        )) if progress else None
+                    ),
+                )
             if progress:
                 progress(1.0, "Final MP4 rendered and validated")
             return render

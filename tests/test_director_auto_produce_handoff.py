@@ -58,7 +58,7 @@ def test_handoff_maps_approved_current_plan_to_existing_shot_contract():
         plan, **_args(script, source, doc)
     )
     assert [shot.line_id for shot in shots] == [1, 2]
-    assert all(shot.kind in {"image", "title", "diagram"} for shot in shots)
+    assert all(shot.kind in {"image", "title", "diagram", "character_action"} for shot in shots)
     assert shots[0].body == ("Why does the planet move?",)
 
 
@@ -199,3 +199,17 @@ def test_handoff_routes_timeline_intent_to_dedicated_timeline_scene_kind():
 
     assert shots[0].kind == "timeline"
     assert shots[0].camera_preset == "timeline_wide"
+
+
+
+def test_handoff_routes_character_action_to_explicit_layered_animation_kind():
+    script, source, plan, doc = _fixture()
+    action_shot = replace(plan.shots[0], intent=DirectorIntent.CHARACTER_ACTION)
+    action_plan = replace(plan, shots=(action_shot, *plan.shots[1:]))
+
+    shots = build_cinematic_skill_handoff(
+        action_plan, **_args(script, source, doc)
+    )
+
+    assert shots[0].kind == "character_action"
+    assert shots[0].camera_preset == "action"
