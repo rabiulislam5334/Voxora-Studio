@@ -24,10 +24,11 @@ class _AnimatedFilmPrint:
     """Apply one shot's normalized element tracks to its single Film visual.
 
     The Film builder currently binds one primary visual per Director shot. The
-    stable element target ID for that visual is therefore "visual". The wrapper
-    keeps the upstream Print implementation intact and evaluates motion per
-    render frame. A missing bounds value deliberately disables stale static
-    bounds culling while the item moves.
+    stable element target ID for that visual is therefore "visual". x/y follow
+    the composition contract's normalized top-left origin; width is normalized
+    to the 3200-world-unit canvas. The wrapper keeps the upstream Print
+    implementation intact and evaluates motion per render frame. A missing
+    bounds value deliberately disables stale static bounds culling while moving.
     """
 
     SUPPORTED_PROPERTIES = frozenset({"x", "y", "width", "rotation_degrees", "opacity"})
@@ -91,18 +92,28 @@ class _AnimatedFilmPrint:
         evaluated = evaluate_scene_motion(self.motion, frame)
         x, y, width, rotation = self._base
         opacity = 1.0
+        x_position = y_position = None
+        width_fraction = width / self.WORLD_WIDTH
         for value in evaluated.values:
             prop = value.property_name
             if prop == "x":
-                x = self._base[0] + (value.value - 0.5) * self.WORLD_WIDTH
+                x_position = value.value
             elif prop == "y":
-                y = self._base[1] + (value.value - 0.5) * self.WORLD_HEIGHT
+                y_position = value.value
             elif prop == "width":
+                width_fraction = value.value
                 width = self.WORLD_WIDTH * value.value
             elif prop == "rotation_degrees":
                 rotation = value.value
             elif prop == "opacity":
                 opacity = value.value
+
+        if x_position is not None:
+            x = self._base[0] + (x_position + width_fraction / 2 - 0.5) * self.WORLD_WIDTH
+        if y_position is not None:
+            _, base_height = self.item.size(res)
+            height_fraction = base_height / self.WORLD_HEIGHT
+            y = self._base[1] + (y_position + height_fraction / 2 - 0.5) * self.WORLD_HEIGHT
 
         self._last_transform = (x, y, width, rotation)
         original = (self.item.x, self.item.y, self.item.w, self.item.rot)
