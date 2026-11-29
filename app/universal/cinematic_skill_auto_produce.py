@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Callable, Optional, Sequence
 
 from app.audio.ffmpeg_tool import FFmpegTool
+from app.core.exceptions import MediaError
 from app.universal.cinematic_skill_adapter import (
     CinematicSkillRenderCoordinator,
     CinematicSkillRenderResult,
@@ -155,6 +156,30 @@ class SuppliedNarrationMuxer:
             ):
                 raise CinematicSkillAutoProduceError(
                     "final MP4 container duration does not match the Film timeline"
+                )
+            try:
+                frame_info = self._ffmpeg.probe_frame_timestamps(
+                    temporary, expected_fps=fps, cancel=cancel,
+                )
+            except MediaError as exc:
+                raise CinematicSkillAutoProduceError(
+                    f"final MP4 frame inspection failed: {exc}"
+                ) from exc
+            if frame_info.frame_count != frames:
+                raise CinematicSkillAutoProduceError(
+                    f"final MP4 decoded {frame_info.frame_count} frames; expected {frames}"
+                )
+            if frame_info.missing_timestamp_count:
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 contains video frames without presentation timestamps"
+                )
+            if frame_info.non_monotonic_count:
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 contains non-monotonic video frame timestamps"
+                )
+            if frame_info.cfr_interval_mismatch_count:
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 frame timestamps do not match the requested constant frame rate"
                 )
             os.replace(temporary, destination)
             if on_progress:
