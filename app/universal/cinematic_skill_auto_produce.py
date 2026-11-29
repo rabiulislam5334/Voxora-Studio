@@ -150,7 +150,7 @@ class SuppliedNarrationMuxer:
                     "final narration duration does not match the Film timeline"
                 )
             if (
-                media.format_duration_s is not None
+                getattr(media, "format_duration_s", None) is not None
                 and abs(media.format_duration_s - duration) > duration_tolerance
             ):
                 raise CinematicSkillAutoProduceError(
