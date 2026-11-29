@@ -150,7 +150,7 @@ _RULES = (
     (DirectorIntent.DIAGRAM, "diagram", ("gravity", "orbit", "molecule", "cell", "dna", "energy", "force", "system", "process", "signal", "frequency", "temperature", "pressure", "wave", "percent", "data", "equation"), ("diagram build", "highlight relationship", "label key element")),
     (DirectorIntent.EVIDENCE, "evidence", ("document", "record", "letter", "photograph", "evidence", "report", "artifact", "manuscript", "logbook", "newspaper", "archive", "inscription", "source"), ("document reveal", "slow detail pan", "highlight evidence")),
     (DirectorIntent.TIMELINE, "timeline", ("century", "decade", "year", "before", "after", "later", "earlier", "timeline", "on this day"), ("timeline marker", "date emphasis", "chronological transition")),
-    (DirectorIntent.CHARACTER_ACTION, "character_action", ("walked", "runs", "ran", "opened", "closed", "looked", "turned", "stood", "whispered", "entered", "left", "reached", "carried", "followed", "disappeared"), ("character action", "reaction pose", "motivated camera move")),
+    (DirectorIntent.CHARACTER_ACTION, "character_action", ("walk", "walked", "walking", "strolled", "followed", "approached"), ("walk_cycle", "alternating limb motion", "motivated camera move")),
     (DirectorIntent.ENVIRONMENT, "environment", ("forest", "desert", "mountain", "ocean", "sky", "room", "street", "island", "planet", "cave", "village", "city", "storm", "shore", "valley"), ("establishing view", "atmospheric movement", "depth/parallax")),
 )
 

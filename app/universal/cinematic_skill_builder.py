@@ -23,7 +23,7 @@ class CinematicSkillFilmBuildError(ValueError):
 class CinematicSkillShot:
     """Optional visual direction for one narration line.
 
-    kind: card | title | counter | image | map | diagram | timeline | evidence. Coordinates are generated
+    kind: card | title | counter | image | map | diagram | timeline | evidence | character_action. Coordinates are generated
     by the builder so callers cannot accidentally create an unbounded layout.
     """
 
@@ -44,7 +44,7 @@ class CinematicSkillShot:
 class CinematicSkillFilmBuilder:
     """Build an upstream Film from exact Voxora line timings and optional shot cues."""
 
-    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "map", "diagram", "timeline", "evidence"})
+    SUPPORTED_KINDS = frozenset({"card", "title", "counter", "image", "map", "diagram", "timeline", "evidence", "character_action"})
     CAMERA_PRESETS = {
         "standard": (1.0, 1750, 0.48),
         "reveal": (1.12, 1500, 0.52),
@@ -275,7 +275,7 @@ class CinematicSkillFilmBuilder:
                     f"unsupported camera preset {shot.camera_preset!r}; "
                     f"choose one of {sorted(self.CAMERA_PRESETS)}"
                 )
-            if shot.kind in {"image", "map", "diagram", "timeline", "evidence"} and not shot.image_path:
+            if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"} and not shot.image_path:
                 raise CinematicSkillFilmBuildError(
                     f"{shot.kind} shots require a verified image_path"
                 )
