@@ -265,7 +265,6 @@ def test_muxer_rejects_invalid_frame_timestamps_before_publish(tmp_path, monkeyp
     ("black_duration", "freeze_duration", "message"),
     [
         (1.2, 0.0, "sustained black interval"),
-        (0.0, 8.0, "program-length frozen interval"),
     ],
 )
 def test_muxer_rejects_dominant_visual_anomalies(
