@@ -363,7 +363,7 @@ def _profile():
     })
 
 
-def test_workflow_rejects_unresolved_director_visuals_instead_of_rendering_cards(tmp_path, monkeypatch):
+def test_workflow_routes_unresolved_director_shots_to_procedural_fallback(tmp_path, monkeypatch):
     script = "Why does the planet move? Its orbit follows gravity."
     source = segment_narration(script, source_id="auto-visual-test", total_duration_ms=4000)
     script = source.text
@@ -387,8 +387,7 @@ def test_workflow_rejects_unresolved_director_visuals_instead_of_rendering_cards
         ffmpeg, "probe",
         lambda path, cancel=None: SimpleNamespace(has_audio=True, duration_s=4.0),
     )
-    film = SimpleNamespace(duration=4.0, fps=24)
-    aligner, builder, renderer = _Aligner(doc), _Builder(film), _Renderer()
+    renderer = _Renderer()
     scene_by_shot = {
         shot_id: scene.scene_id
         for scene in plan.scenes
@@ -416,11 +415,21 @@ def test_workflow_rejects_unresolved_director_visuals_instead_of_rendering_cards
     def resolver(received_plan, **kwargs):
         return visual_resolution
 
+    class _StopAfterBuild:
+        def __init__(self):
+            self.calls = []
+
+        def build(self, received_doc, *, shots, **kwargs):
+            self.calls.append((received_doc, tuple(shots), kwargs))
+            raise RuntimeError("procedural fallback builder reached")
+
+    builder = _StopAfterBuild()
     workflow = CinematicSkillAutoProduceWorkflow(
-        ffmpeg, aligner=aligner, film_builder=builder, renderer=renderer,
+        ffmpeg, aligner=_Aligner(doc), film_builder=builder, renderer=renderer,
         visual_resolver=resolver,
     )
-    with pytest.raises(CinematicSkillAutoProduceError, match="stopped rather than rendering narration cards"):
+
+    with pytest.raises(RuntimeError, match="procedural fallback builder reached"):
         workflow.run(
             script=script,
             narration_audio=audio,
@@ -436,8 +445,11 @@ def test_workflow_rejects_unresolved_director_visuals_instead_of_rendering_cards
             asset_library=object(),
         )
 
-    assert not builder.calls
-    assert not renderer.calls
+    received_shots = builder.calls[0][1]
+    assert received_shots[0].image_path == asset_path
+    assert received_shots[1].image_path is None
+    assert received_shots[1].procedural_theme == plan.shots[1].intent.value
+    assert renderer.calls == []
 
 def test_workflow_requires_profile_and_asset_library_together(tmp_path, monkeypatch):
     audio = tmp_path / "narration.mp3"
