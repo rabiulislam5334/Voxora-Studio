@@ -146,7 +146,7 @@ def render_character_action_overlays(
             )
             if rendered.frame_count != frame_count or len(rendered.frame_paths) != frame_count:
                 raise CharacterActionAutoProduceError("motion renderer returned an incomplete frame sequence")
-            input_index = len(inputs) // 5 + 1
+            input_index = interval_count + 1
             inputs.extend([
                 "-framerate", str(fps), "-start_number", "0",
                 "-i", str(sequence_dir / "frame_%06d.png"),

@@ -72,10 +72,15 @@ def test_character_overlay_uses_transparent_frame_sequence_and_measured_offset(t
     base = tmp_path / "base.mp4"
     base.write_bytes(b"base")
     action = CharacterActionOverlay("shot-1", composition, rig, assets)
+    second = CharacterActionOverlay("shot-2", composition, rig, assets)
     ffmpeg = _FFmpeg()
 
     result = render_character_action_overlays(
-        base, (action,), shot_intervals={"shot-1": ((2.0, 3.0),)},
+        base, (action, second),
+        shot_intervals={
+            "shot-1": ((2.0, 3.0),),
+            "shot-2": ((4.0, 5.0),),
+        },
         workspace=tmp_path / "work", ffmpeg=ffmpeg, fps=12,
         width=128, height=72, motion_renderer=_MotionRenderer(),
     )
@@ -83,6 +88,7 @@ def test_character_overlay_uses_transparent_frame_sequence_and_measured_offset(t
     assert result.is_file()
     command = " ".join(ffmpeg.args)
     assert "setpts=PTS+2.000000000/TB" in command
+    assert "[2:v]setpts=PTS+4.000000000/TB" in command
     assert "overlay=0:0:format=auto:eof_action=pass:shortest=0" in command
     assert "-an" in ffmpeg.args
 
