@@ -335,22 +335,21 @@ class CinematicSkillFilmBuilder:
                 end_x = x - end_pan_x * viewport_width / end_zoom
                 start_y = y - start_pan_y * viewport_height / start_zoom
                 end_y = y - end_pan_y * viewport_height / end_zoom
+                # Keep the end key one output frame before the narration
+                # boundary so adjacent shots never create duplicate spline times.
                 end_time = min(
-                    line.end_seconds,
+                    line.end_seconds - (1.0 / fps),
                     line.start_seconds + (motion.duration_frames - 1) / fps,
                 )
-                if end_time <= line.start_seconds:
-                    raise CinematicSkillFilmBuildError(
-                        "Director camera motion has no positive measured shot interval"
-                    )
                 film.shot(
                     line.start_seconds, start_x, start_y, start_zoom,
                     radius=1600.0 / start_zoom, strength=strength,
                 )
-                film.shot(
-                    end_time, end_x, end_y, end_zoom,
-                    radius=1600.0 / end_zoom, strength=strength,
-                )
+                if end_time > line.start_seconds:
+                    film.shot(
+                        end_time, end_x, end_y, end_zoom,
+                        radius=1600.0 / end_zoom, strength=strength,
+                    )
 
             if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"}:
                 key, aspect = self._stage_image(narration_doc, shot.image_path)
