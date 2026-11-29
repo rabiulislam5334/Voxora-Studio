@@ -44,6 +44,34 @@ class _AnimatedFilmPrint:
         self.t_out = item.t_out
         self.sfx = item.sfx
         self._base = (item.x, item.y, item.w, item.rot)
+        self._last_transform = self._base
+
+    def __getattr__(self, name):
+        return getattr(self.item, name)
+
+    @property
+    def x(self):
+        return self._last_transform[0]
+
+    @property
+    def y(self):
+        return self._last_transform[1]
+
+    @property
+    def w(self):
+        return self._last_transform[2]
+
+    @property
+    def rot(self):
+        return self._last_transform[3]
+
+    def outer(self, res):
+        original = (self.item.x, self.item.y, self.item.w, self.item.rot)
+        try:
+            self.item.x, self.item.y, self.item.w, self.item.rot = self._last_transform
+            return self.item.outer(res)
+        finally:
+            self.item.x, self.item.y, self.item.w, self.item.rot = original
 
     def visible(self, t):
         return self.item.visible(t)
@@ -76,6 +104,7 @@ class _AnimatedFilmPrint:
             elif prop == "opacity":
                 opacity = value.value
 
+        self._last_transform = (x, y, width, rotation)
         original = (self.item.x, self.item.y, self.item.w, self.item.rot)
         try:
             self.item.x, self.item.y, self.item.w, self.item.rot = x, y, width, rotation
