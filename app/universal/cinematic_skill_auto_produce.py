@@ -321,6 +321,16 @@ class CinematicSkillAutoProduceWorkflow:
                     item.director_shot_id for item in director_shots
                     if item.kind == "character_action"
                 }
+                unsupported_actions = tuple(
+                    shot.shot_id for shot in director_plan.shots
+                    if shot.intent is DirectorIntent.CHARACTER_ACTION
+                    and "walk_cycle" not in shot.action_cues
+                )
+                if unsupported_actions:
+                    raise CinematicSkillAutoProduceError(
+                        "the current character rig supports walk_cycle only; unsupported action shot(s): "
+                        + ", ".join(unsupported_actions)
+                    )
                 supplied_character_ids = {
                     item.director_shot_id for item in (character_actions or ())
                     if isinstance(item, CharacterActionOverlay)

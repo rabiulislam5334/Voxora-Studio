@@ -123,3 +123,15 @@ def test_director_rejects_empty_script_and_invalid_config():
         ProductionDirector().create_plan(empty, profile())
     with pytest.raises(StoryboardValidationError, match="from 1 to 12"):
         ProductionDirectorConfig(max_shots_per_scene=13)
+
+
+
+def test_director_only_routes_explicit_walking_verbs_to_walk_cycle():
+    walked = segment_narration("The explorer walked across the quiet bridge.", source_id="walk-action")
+    walked_plan = ProductionDirector().create_plan(walked, profile())
+    assert walked_plan.shots[0].intent is DirectorIntent.CHARACTER_ACTION
+    assert "walk_cycle" in walked_plan.shots[0].action_cues
+
+    opened = segment_narration("The explorer opened the heavy door.", source_id="non-walk-action")
+    opened_plan = ProductionDirector().create_plan(opened, profile())
+    assert opened_plan.shots[0].intent is not DirectorIntent.CHARACTER_ACTION
