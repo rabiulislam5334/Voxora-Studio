@@ -156,7 +156,7 @@ class CinematicSkillShot:
     image_path: Optional[str] = None
     camera_preset: str = "standard"
     scene_motion: Optional[SceneMotion] = None
-    procedural_theme: str = "illustrative"
+    procedural_theme: Optional[str] = None
     subject: Optional[str] = None
 
 
@@ -404,7 +404,7 @@ class CinematicSkillFilmBuilder:
                 raise CinematicSkillFilmBuildError(
                     "image_path is only valid for visual shot kinds"
                 )
-            if shot.procedural_theme not in self.PROCEDURAL_THEMES:
+            if shot.procedural_theme is not None and shot.procedural_theme not in self.PROCEDURAL_THEMES:
                 raise CinematicSkillFilmBuildError(
                     f"unsupported procedural theme {shot.procedural_theme!r}"
                 )
@@ -554,7 +554,7 @@ class CinematicSkillFilmBuilder:
                             "procedural fallback supports scene-camera motion only"
                         )
                     film.add(engine.ProceduralScene(
-                        theme=shot.procedural_theme or shot.kind,
+                        theme=shot.procedural_theme or (shot.kind if shot.kind in self.PROCEDURAL_THEMES else "illustrative"),
                         subject=shot.subject or shot.title or "",
                         t_in=line.start_seconds,
                         t_out=line.end_seconds,
