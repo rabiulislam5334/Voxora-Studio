@@ -22,7 +22,7 @@ class DirectorHandoffError(ValueError):
 # VXP-10.5 before the Film is built; unresolved shots are rejected by the
 # Auto Produce workflow rather than silently becoming narration text cards.
 _INTENT_KIND = {
-    DirectorIntent.QUESTION_REVEAL: "title",
+    DirectorIntent.QUESTION_REVEAL: "motion",
     DirectorIntent.MAP: "map",
     DirectorIntent.DIAGRAM: "diagram",
     DirectorIntent.EVIDENCE: "evidence",
