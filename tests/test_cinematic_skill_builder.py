@@ -310,7 +310,9 @@ def test_character_action_shot_uses_base_visual_sheet_and_action_camera(tmp_path
         )],
     )
 
-    assert len(film.items) == 1
+    # The fixture has a second narration line without an explicit shot, so
+    # the builder correctly emits its default card after this base visual.
+    assert len(film.items) == 2
     visual = film.items[0]
     assert visual.kwargs["pin"] is False
     assert visual.kwargs["paper"] is False
