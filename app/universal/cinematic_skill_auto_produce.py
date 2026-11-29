@@ -371,6 +371,7 @@ class CinematicSkillAutoProduceWorkflow:
                         narration_doc=doc,
                         narration_source=narration_source,
                         approved=director_plan_approved,
+                        fps=fps,
                     )
                 except DirectorHandoffError as exc:
                     raise CinematicSkillAutoProduceError(
