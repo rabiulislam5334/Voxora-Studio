@@ -154,10 +154,20 @@ def test_muxer_uses_supplied_audio_and_pads_only_tail_to_frame_duration(tmp_path
     monkeypatch.setattr(ffmpeg, "run_args", run_args)
     monkeypatch.setattr(
         ffmpeg, "probe_structured",
-        lambda path, cancel=None: SimpleNamespace(streams=(
-            SimpleNamespace(codec_type="video", codec_name="h264", duration_s=2.0),
-            SimpleNamespace(codec_type="audio", codec_name="aac", duration_s=2.0),
-        )),
+        lambda path, cancel=None: SimpleNamespace(
+            format_duration_s=2.0,
+            streams=(
+                SimpleNamespace(codec_type="video", codec_name="h264", duration_s=2.0),
+                SimpleNamespace(codec_type="audio", codec_name="aac", duration_s=2.0),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        ffmpeg, "probe_frame_timestamps",
+        lambda path, expected_fps, cancel=None: SimpleNamespace(
+            frame_count=48, missing_timestamp_count=0, non_monotonic_count=0,
+            cfr_interval_mismatch_count=0,
+        ),
     )
 
     result = SuppliedNarrationMuxer(ffmpeg).render(
@@ -198,6 +208,45 @@ def test_muxer_rejects_invalid_final_streams_and_cleans_temp(tmp_path, monkeypat
         )),
     )
     with pytest.raises(CinematicSkillAutoProduceError, match="both video and narration"):
+        SuppliedNarrationMuxer(ffmpeg).render(
+            silent, narration, object(), destination,
+            SimpleNamespace(fps=24, total_frames=48),
+        )
+    assert not destination.exists()
+    assert not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_muxer_rejects_invalid_frame_timestamps_before_publish(tmp_path, monkeypatch):
+    ffmpeg = _ffmpeg(tmp_path)
+    silent = tmp_path / "silent.mp4"
+    narration = tmp_path / "narration.wav"
+    destination = tmp_path / "final.mp4"
+    silent.write_bytes(b"silent")
+    narration.write_bytes(b"narration")
+    monkeypatch.setattr(ffmpeg, "require", lambda: Path("ffmpeg.exe"))
+    monkeypatch.setattr(
+        ffmpeg, "run_args",
+        lambda args, cancel=None, timeout=600.0: Path(args[-1]).write_bytes(b"muxed"),
+    )
+    monkeypatch.setattr(
+        ffmpeg, "probe_structured",
+        lambda path, cancel=None: SimpleNamespace(
+            format_duration_s=2.0,
+            streams=(
+                SimpleNamespace(codec_type="video", codec_name="h264", duration_s=2.0),
+                SimpleNamespace(codec_type="audio", codec_name="aac", duration_s=2.0),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        ffmpeg, "probe_frame_timestamps",
+        lambda path, expected_fps, cancel=None: SimpleNamespace(
+            frame_count=47, missing_timestamp_count=0, non_monotonic_count=0,
+            cfr_interval_mismatch_count=0,
+        ),
+    )
+
+    with pytest.raises(CinematicSkillAutoProduceError, match="decoded 47 frames; expected 48"):
         SuppliedNarrationMuxer(ffmpeg).render(
             silent, narration, object(), destination,
             SimpleNamespace(fps=24, total_frames=48),
