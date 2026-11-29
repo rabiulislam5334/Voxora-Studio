@@ -10,6 +10,7 @@ import hashlib
 
 from app.universal.cinematic_skill_builder import CinematicSkillShot
 from app.universal.production_director import DirectorIntent, DirectorPlan
+from app.universal.director_motion import build_director_shot_motion
 from app.universal.storyboard import NarrationSource
 
 
@@ -53,6 +54,7 @@ def build_cinematic_skill_handoff(
     narration_doc,
     narration_source: NarrationSource,
     approved: bool,
+    fps: int = 30,
 ) -> tuple[CinematicSkillShot, ...]:
     """Validate plan provenance/coverage and map its ordered shots to aligned lines.
 
@@ -74,6 +76,8 @@ def build_cinematic_skill_handoff(
         raise DirectorHandoffError("Director plan is stale: script fingerprint does not match")
     if plan.profile_id != profile_id:
         raise DirectorHandoffError("Director plan profile does not match the active channel profile")
+    if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 60:
+        raise DirectorHandoffError("fps must be an integer from 1 to 60")
     if not hasattr(narration_doc, "lines"):
         raise DirectorHandoffError("narration_doc must expose measured aligned lines")
 
@@ -124,6 +128,36 @@ def build_cinematic_skill_handoff(
             raise DirectorHandoffError(f"unsupported Director intent: {shot.intent!r}") from None
         # Preserve the exact spoken script in the visual card. The Director
         # prompt remains available in plan metadata for a future richer adapter.
+        # CinematicSkillNarrationDoc normally provides measured line seconds.
+        # Lightweight/legacy callers may only carry the exact source-unit interval;
+        # use that interval as the explicit fallback rather than assuming attributes.
+        line_start = getattr(line, "start_seconds", None)
+        line_end = getattr(line, "end_seconds", None)
+        if (
+            isinstance(line_start, (int, float))
+            and not isinstance(line_start, bool)
+            and isinstance(line_end, (int, float))
+            and not isinstance(line_end, bool)
+            and line_end > line_start
+        ):
+            duration_seconds = line_end - line_start
+        else:
+            duration_seconds = (
+                unit.timing.end_ms - unit.timing.start_ms
+            ) / 1000.0
+        if duration_seconds <= 0:
+            raise DirectorHandoffError(
+                f"narration unit {unit.unit_id} has no positive motion interval"
+            )
+        duration_frames = max(2, int(round(duration_seconds * fps)) + 1)
+        scene_id = "director-" + hashlib.sha256(
+            shot.shot_id.encode("utf-8")
+        ).hexdigest()[:16]
+        scene_motion = build_director_shot_motion(
+            shot,
+            scene_id=scene_id,
+            duration_frames=duration_frames,
+        )
         result.append(CinematicSkillShot(
             line_id=line.line_id,
             kind=kind,
@@ -131,5 +165,6 @@ def build_cinematic_skill_handoff(
             body=(line.caption or line.spoken_text,),
             director_shot_id=shot.shot_id,
             camera_preset=_INTENT_CAMERA_PRESET[shot.intent],
+            scene_motion=scene_motion,
         ))
     return tuple(result)

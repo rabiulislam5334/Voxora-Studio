@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
+from app.universal.motion import SceneMotion, evaluate_scene_motion
+
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
 
@@ -39,6 +41,7 @@ class CinematicSkillShot:
     director_shot_id: Optional[str] = None
     image_path: Optional[str] = None
     camera_preset: str = "standard"
+    scene_motion: Optional[SceneMotion] = None
 
 
 class CinematicSkillFilmBuilder:
@@ -287,10 +290,66 @@ class CinematicSkillFilmBuilder:
             x = index * 3600.0
             y = 0.0
             zoom, radius, strength = self.CAMERA_PRESETS[shot.camera_preset]
-            film.shot(
-                line.start_seconds, x, y, zoom,
-                radius=radius, strength=strength,
-            )
+            if shot.scene_motion is None:
+                film.shot(
+                    line.start_seconds, x, y, zoom,
+                    radius=radius, strength=strength,
+                )
+            else:
+                motion = shot.scene_motion
+                if not isinstance(motion, SceneMotion):
+                    raise CinematicSkillFilmBuildError(
+                        "scene_motion must be a validated SceneMotion value"
+                    )
+                expected_scene_id = "director-" + hashlib.sha256(
+                    (shot.director_shot_id or "").encode("utf-8")
+                ).hexdigest()[:16]
+                if motion.scene_id != expected_scene_id:
+                    raise CinematicSkillFilmBuildError(
+                        "Director scene motion does not match the shot provenance"
+                    )
+                if motion.duration_frames < 2:
+                    raise CinematicSkillFilmBuildError(
+                        "Director scene motion must contain at least two frames"
+                    )
+                try:
+                    start_motion = evaluate_scene_motion(motion, 0)
+                    end_motion = evaluate_scene_motion(motion, motion.duration_frames - 1)
+                    start_zoom = start_motion.value_for("camera", "camera", "zoom")
+                    end_zoom = end_motion.value_for("camera", "camera", "zoom")
+                    start_pan_x = start_motion.value_for("camera", "camera", "pan_x") or 0.0
+                    end_pan_x = end_motion.value_for("camera", "camera", "pan_x") or 0.0
+                    start_pan_y = start_motion.value_for("camera", "camera", "pan_y") or 0.0
+                    end_pan_y = end_motion.value_for("camera", "camera", "pan_y") or 0.0
+                    if start_zoom is None or end_zoom is None:
+                        raise ValueError("Director motion requires camera zoom keys")
+                except (TypeError, ValueError) as exc:
+                    raise CinematicSkillFilmBuildError(
+                        f"Director camera motion is invalid: {exc}"
+                    ) from exc
+                # Cinematic Skill's camera coordinates are world-space 4K pixels.
+                # Convert normalized frame pan into a camera-center offset; camera
+                # motion is therefore applied by the real Film spline, not metadata.
+                viewport_width, viewport_height = 3200.0, 1800.0
+                start_x = x - start_pan_x * viewport_width / start_zoom
+                end_x = x - end_pan_x * viewport_width / end_zoom
+                start_y = y - start_pan_y * viewport_height / start_zoom
+                end_y = y - end_pan_y * viewport_height / end_zoom
+                # Keep the end key one output frame before the narration
+                # boundary so adjacent shots never create duplicate spline times.
+                end_time = min(
+                    line.end_seconds - (1.0 / fps),
+                    line.start_seconds + (motion.duration_frames - 1) / fps,
+                )
+                film.shot(
+                    line.start_seconds, start_x, start_y, start_zoom,
+                    radius=1600.0 / start_zoom, strength=strength,
+                )
+                if end_time > line.start_seconds:
+                    film.shot(
+                        end_time, end_x, end_y, end_zoom,
+                        radius=1600.0 / end_zoom, strength=strength,
+                    )
 
             if shot.kind in {"image", "map", "diagram", "timeline", "evidence", "character_action"}:
                 key, aspect = self._stage_image(narration_doc, shot.image_path)

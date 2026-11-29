@@ -1,3 +1,4 @@
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ from app.universal.cinematic_skill_builder import (
     CinematicSkillFilmBuilder,
     CinematicSkillShot,
 )
+from app.universal.motion import MotionKeyframe, MotionTrack, SceneMotion
 from app.universal.cinematic_skill_timing import (
     CinematicLineCue,
     CinematicSkillNarrationDoc,
@@ -329,4 +331,66 @@ def test_character_action_shot_requires_a_base_visual_asset(tmp_path):
     with pytest.raises(CinematicSkillFilmBuildError, match="character_action shots require"):
         CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
             doc, [CinematicSkillShot(1, kind="character_action")],
+        )
+
+
+
+def test_director_scene_motion_becomes_real_start_and_end_film_camera_keys(tmp_path):
+    doc = make_doc(tmp_path)
+    shot_id = "shot-motion-001"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id=scene_id,
+        duration_frames=61,
+        tracks=(
+            MotionTrack(
+                "zoom", "camera", "camera", "zoom",
+                (MotionKeyframe(0, 0.9, "ease_in_out"), MotionKeyframe(60, 1.1, "ease_in_out")),
+            ),
+            MotionTrack(
+                "pan-x", "camera", "camera", "pan_x",
+                (MotionKeyframe(0, -0.02, "ease_in_out"), MotionKeyframe(60, 0.02, "ease_in_out")),
+            ),
+            MotionTrack(
+                "pan-y", "camera", "camera", "pan_y",
+                (MotionKeyframe(0, 0.01, "ease_in_out"), MotionKeyframe(60, -0.01, "ease_in_out")),
+            ),
+        ),
+    )
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, director_shot_id=shot_id, scene_motion=motion,
+        )],
+    )
+
+    assert len(film.cam_keys) == 3  # start + end for Director shot, plus next line default
+    start, end = film.cam_keys[:2]
+    assert start[0] == 0.0
+    assert end[0] == pytest.approx(2.0 - (1.0 / 30.0))
+    assert start[3] == pytest.approx(0.9)
+    assert end[3] == pytest.approx(1.1)
+    assert start[1] > end[1]  # positive pan moves the visible image right
+    assert start[2] < end[2]  # negative vertical pan moves the visible image up
+
+
+def test_director_scene_motion_rejects_wrong_shot_provenance(tmp_path):
+    doc = make_doc(tmp_path)
+    motion = SceneMotion(
+        scene_id="director-wrong-shot",
+        duration_frames=2,
+        tracks=(
+            MotionTrack(
+                "zoom", "camera", "camera", "zoom",
+                (MotionKeyframe(0, 1.0), MotionKeyframe(1, 1.1)),
+            ),
+        ),
+    )
+    with pytest.raises(CinematicSkillFilmBuildError, match="provenance"):
+        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+            doc,
+            [CinematicSkillShot(
+                1, director_shot_id="shot-motion-002", scene_motion=motion,
+            )],
         )
