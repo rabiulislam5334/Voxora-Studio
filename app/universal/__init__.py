@@ -514,3 +514,18 @@ __all__ += [
     "VisualGenerationRequest",
     "VisualGenerationValidationError",
 ]
+
+
+from app.universal.character_animation import (
+    CharacterAnimationError,
+    CharacterRig,
+    CharacterRigPart,
+    build_character_action_motion,
+)
+
+__all__ += [
+    "CharacterAnimationError",
+    "CharacterRig",
+    "CharacterRigPart",
+    "build_character_action_motion",
+]
