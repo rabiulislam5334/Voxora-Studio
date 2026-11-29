@@ -166,5 +166,7 @@ def build_cinematic_skill_handoff(
             director_shot_id=shot.shot_id,
             camera_preset=_INTENT_CAMERA_PRESET[shot.intent],
             scene_motion=scene_motion,
+            procedural_theme=shot.intent.value,
+            subject=shot.shot_type.replace("_", " "),
         ))
     return tuple(result)
