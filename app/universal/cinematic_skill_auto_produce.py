@@ -8,6 +8,7 @@ It intentionally does not invoke TTS, paid APIs, or remote services.
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import tempfile
@@ -17,6 +18,7 @@ from types import SimpleNamespace
 from typing import Callable, Optional, Sequence
 
 from app.audio.ffmpeg_tool import FFmpegTool
+from app.audio.visual_qc import inspect_visual_anomalies
 from app.core.exceptions import MediaError
 from app.universal.cinematic_skill_adapter import (
     CinematicSkillRenderCoordinator,
@@ -180,6 +182,25 @@ class SuppliedNarrationMuxer:
             if frame_info.cfr_interval_mismatch_count:
                 raise CinematicSkillAutoProduceError(
                     "final MP4 frame timestamps do not match the requested constant frame rate"
+                )
+            try:
+                visual_qc = inspect_visual_anomalies(self._ffmpeg, temporary, cancel=cancel)
+            except MediaError as exc:
+                raise CinematicSkillAutoProduceError(
+                    f"final MP4 visual inspection failed: {exc}"
+                ) from exc
+            if visual_qc.max_black_duration_s > 0.75:
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 contains a sustained black interval "
+                    f"({visual_qc.max_black_duration_s:.2f}s)"
+                )
+            # Freeze detection is advisory: intentional still illustrations can
+            # legitimately produce long unchanged intervals in a cinematic edit.
+            freeze_intervals = getattr(visual_qc, "freeze_intervals", ())
+            if freeze_intervals:
+                logging.getLogger(__name__).warning(
+                    "Final MP4 visual QC found %s frozen interval(s); longest %.2fs",
+                    freeze_intervals, getattr(visual_qc, "max_freeze_duration_s", 0.0),
                 )
             os.replace(temporary, destination)
             if on_progress:
