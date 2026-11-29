@@ -81,6 +81,8 @@ def test_builds_one_animated_procedural_scene_per_narration_line_by_default(tmp_
     assert all(item.kwargs["subject"] == "Narration visual" for item in film.items)
     assert film.items[0].kwargs["t_in"] == 0.0
     assert film.items[0].kwargs["t_out"] == 2.0
+    assert film.items[0].kwargs["x"] == 0.0
+    assert film.items[1].kwargs["x"] == 3600.0
 
 
 def test_explicit_counter_shot_requires_and_uses_integer_value(tmp_path):
