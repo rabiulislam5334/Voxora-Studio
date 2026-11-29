@@ -21,7 +21,7 @@ IMPLEMENTATION IN PROGRESS — this slice connects the renderer-independent Dire
 ## Safety and scope boundaries
 - No new renderer, provider, dependency, network request or paid API.
 - Narration timestamps and supplied audio remain unchanged.
-- The adapter only controls camera zoom and pan; it does not create assets, geometry, maps, routes, diagrams or character rigs.
+- The adapter controls camera zoom/pan and a limited set of primary-still transforms; it does not create factual assets, geometry, real maps/routes/diagrams or character rigs.
 - Director plans still require explicit approval and every visual still requires the existing verified acquisition path.
 - Motion is bounded by the existing `SceneMotion` validation and deterministic presets.
 - A CI pass does not establish visual-quality or performance acceptance on the user's Windows PC.
@@ -33,9 +33,8 @@ IMPLEMENTATION IN PROGRESS — this slice connects the renderer-independent Dire
 - Adjacent shot boundaries do not receive duplicate camera timestamps.
 - Wrong shot provenance is rejected.
 - Existing manual camera-preset behavior remains unchanged when no SceneMotion is supplied.
-- Windows and Ubuntu CI must pass on the exact PR head.
+- Windows and Ubuntu CI passed on the exact PR #160 head.
 
 ## Remaining work
-- Extend beyond camera-only motion: route supported element animation tracks to actual Film primitives (position/opacity/rotation/scale) where a safe semantic target mapping exists; keep unsupported targets explicit rather than pretending a still image is animated.
 - Review a short real render on the target PC for direction, crop safety, and motion smoothness.
-- Extend the same renderer handoff to profile-specific shot treatments only after visual acceptance; do not claim automatic artwork generation or full animation from this camera-motion increment.
+- Extend from the single primary visual to true multi-layer composition, depth/parallax and profile-specific shot treatments only after visual acceptance; do not claim automatic artwork generation or full character animation from the current still-layer transform support.
