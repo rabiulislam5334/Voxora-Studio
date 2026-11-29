@@ -316,7 +316,11 @@ class CinematicSkillFilmBuilder:
                     camera_tracks = {
                         track.property_name: track
                         for track in motion.tracks
-                        if track.target_type == "camera" and track.target_id == "camera"
+                        if (
+                            track.target_type == "camera"
+                            and track.target_id == "camera"
+                            and track.property_name in {"zoom", "pan_x", "pan_y"}
+                        )
                     }
                     zoom_track = camera_tracks.get("zoom")
                     if zoom_track is None:
@@ -348,12 +352,14 @@ class CinematicSkillFilmBuilder:
                         pan_y = frame_motion.value_for("camera", "camera", "pan_y") or 0.0
                         # Keep the final key one output frame before the narration
                         # boundary. Intermediate keys retain their measured frame.
-                        key_time = (
-                            end_time if frame == motion.duration_frames - 1
-                            else line.start_seconds + frame / fps
-                        )
-                        if key_time > end_time:
+                        if frame == 0:
+                            key_time = line.start_seconds
+                        elif frame == motion.duration_frames - 1:
                             key_time = end_time
+                        else:
+                            key_time = line.start_seconds + frame / fps
+                            if key_time >= end_time:
+                                continue
                         if previous_time is not None and key_time <= previous_time:
                             continue
                         camera_x = x - pan_x * viewport_width / zoom_value
