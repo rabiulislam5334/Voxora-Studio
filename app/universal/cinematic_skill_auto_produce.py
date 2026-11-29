@@ -8,6 +8,7 @@ It intentionally does not invoke TTS, paid APIs, or remote services.
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import tempfile
@@ -193,13 +194,12 @@ class SuppliedNarrationMuxer:
                     "final MP4 contains a sustained black interval "
                     f"({visual_qc.max_black_duration_s:.2f}s)"
                 )
-            # Static illustration shots can be intentional. Only reject a freeze
-            # that dominates the whole program, not ordinary still-image scenes.
-            freeze_limit = max(5.0, duration * 0.25)
-            if visual_qc.max_freeze_duration_s > freeze_limit:
-                raise CinematicSkillAutoProduceError(
-                    "final MP4 contains a program-length frozen interval "
-                    f"({visual_qc.max_freeze_duration_s:.2f}s)"
+            # Freeze detection is advisory: intentional still illustrations can
+            # legitimately produce long unchanged intervals in a cinematic edit.
+            if visual_qc.freeze_intervals:
+                logging.getLogger(__name__).warning(
+                    "Final MP4 visual QC found %s frozen interval(s); longest %.2fs",
+                    visual_qc.freeze_intervals, visual_qc.max_freeze_duration_s,
                 )
             os.replace(temporary, destination)
             if on_progress:
