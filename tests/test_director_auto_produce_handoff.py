@@ -145,6 +145,9 @@ def test_handoff_maps_director_intents_to_profile_safe_camera_presets():
     script, source, plan, doc = _fixture()
     shots = build_cinematic_skill_handoff(plan, **_args(script, source, doc))
     assert shots[0].camera_preset == "reveal"
+    assert shots[0].scene_motion is not None
+    assert shots[0].scene_motion.extra["director_shot_id"] == plan.shots[0].shot_id
+    assert {track.property_name for track in shots[0].scene_motion.tracks} == {"zoom", "pan_x", "pan_y"}
     assert shots[1].camera_preset == "diagram_focus"
 
 
@@ -213,3 +216,12 @@ def test_handoff_routes_character_action_to_explicit_layered_animation_kind():
 
     assert shots[0].kind == "character_action"
     assert shots[0].camera_preset == "action"
+
+
+
+def test_handoff_rejects_invalid_output_fps():
+    script, source, plan, doc = _fixture()
+    with pytest.raises(DirectorHandoffError, match="fps"):
+        build_cinematic_skill_handoff(
+            plan, **_args(script, source, doc), fps=0,
+        )
