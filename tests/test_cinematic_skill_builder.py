@@ -543,7 +543,9 @@ def test_director_element_tracks_animate_film_visual_and_restore_base_state(tmp_
     animated.draw(canvas, None, 0.5)
 
     drawn = base.drawn[-1]
-    assert drawn[1] == pytest.approx(original[0] + 80.0)
+    # x is the normalized top-left edge; width changes at the same frame,
+    # so the visual center is -45 world units rather than a relative +80 shift.
+    assert drawn[1] == pytest.approx(-45.0)
     assert drawn[2] == pytest.approx(original[1])
     assert drawn[3] == pytest.approx(2250.0)
     assert drawn[4] == pytest.approx(5.0)
