@@ -23,7 +23,7 @@ class DirectorHandoffError(ValueError):
 _INTENT_KIND = {
     DirectorIntent.QUESTION_REVEAL: "title",
     DirectorIntent.MAP: "map",
-    DirectorIntent.DIAGRAM: "image",
+    DirectorIntent.DIAGRAM: "diagram",
     DirectorIntent.EVIDENCE: "evidence",
     DirectorIntent.TIMELINE: "image",
     DirectorIntent.CHARACTER_ACTION: "image",

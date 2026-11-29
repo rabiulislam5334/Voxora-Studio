@@ -240,3 +240,32 @@ def test_map_shot_uses_unpinned_map_sheet_with_wide_camera(tmp_path):
     assert map_item.kwargs["paper"] is False
     assert map_item.kwargs["label"] == "Voyager route map"
     assert film.cam_keys[0][3] == 0.86
+
+
+
+def test_diagram_shot_uses_clean_unpinned_visual_sheet_and_focus_camera(tmp_path):
+    source = tmp_path / "verified-diagram.png"
+    Image.new("RGB", (900, 600), (230, 235, 240)).save(source)
+    doc = make_doc(tmp_path)
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, kind="diagram", title="Orbital mechanics", image_path=str(source),
+            camera_preset="diagram_focus",
+        )],
+    )
+
+    diagram_item = film.items[0]
+    assert diagram_item.kwargs["pin"] is False
+    assert diagram_item.kwargs["paper"] is False
+    assert diagram_item.kwargs["label"] == "Orbital mechanics"
+    assert film.cam_keys[0][3] == 1.08
+
+
+def test_diagram_shot_requires_a_verified_visual_asset(tmp_path):
+    doc = make_doc(tmp_path)
+    with pytest.raises(CinematicSkillFilmBuildError, match="diagram shots require"):
+        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+            doc, [CinematicSkillShot(1, kind="diagram")],
+        )
