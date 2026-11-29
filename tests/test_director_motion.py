@@ -9,11 +9,12 @@ from app.universal.director_motion import (
 from app.universal.motion import evaluate_scene_motion
 from app.universal.production_director import DirectorIntent, ProductionDirector
 from app.universal.profiles.models import ChannelProfile
-from app.universal.storyboard import NarrationSource
+from app.universal.narration_segmentation import segment_narration
 
 
 def _shot(intent=DirectorIntent.ENVIRONMENT):
     profile = ChannelProfile.from_dict({
+        "schema_version": 1,
         "profile_id": "quasivanta",
         "display_name": "Quasivanta",
         "visual_defaults": {
@@ -23,7 +24,11 @@ def _shot(intent=DirectorIntent.ENVIRONMENT):
             "composition_guidance": ["keep scientific visuals grounded"],
         },
     })
-    source = NarrationSource.from_text("A spacecraft approaches the distant planet.")
+    source = segment_narration(
+        "A spacecraft approaches the distant planet.",
+        source_id="director-motion",
+        total_duration_ms=5000,
+    )
     return ProductionDirector().create_plan(source, profile).shots[0]
 
 
