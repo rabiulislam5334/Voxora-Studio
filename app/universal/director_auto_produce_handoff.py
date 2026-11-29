@@ -128,7 +128,27 @@ def build_cinematic_skill_handoff(
             raise DirectorHandoffError(f"unsupported Director intent: {shot.intent!r}") from None
         # Preserve the exact spoken script in the visual card. The Director
         # prompt remains available in plan metadata for a future richer adapter.
-        duration_seconds = line.end_seconds - line.start_seconds
+        # CinematicSkillNarrationDoc normally provides measured line seconds.
+        # Lightweight/legacy callers may only carry the exact source-unit interval;
+        # use that interval as the explicit fallback rather than assuming attributes.
+        line_start = getattr(line, "start_seconds", None)
+        line_end = getattr(line, "end_seconds", None)
+        if (
+            isinstance(line_start, (int, float))
+            and not isinstance(line_start, bool)
+            and isinstance(line_end, (int, float))
+            and not isinstance(line_end, bool)
+            and line_end > line_start
+        ):
+            duration_seconds = line_end - line_start
+        else:
+            duration_seconds = (
+                unit.timing.end_ms - unit.timing.start_ms
+            ) / 1000.0
+        if duration_seconds <= 0:
+            raise DirectorHandoffError(
+                f"narration unit {unit.unit_id} has no positive motion interval"
+            )
         duration_frames = max(2, int(round(duration_seconds * fps)) + 1)
         scene_id = "director-" + hashlib.sha256(
             shot.shot_id.encode("utf-8")
