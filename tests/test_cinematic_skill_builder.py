@@ -9,6 +9,7 @@ from app.universal.cinematic_skill_builder import (
     CinematicSkillFilmBuildError,
     CinematicSkillFilmBuilder,
     CinematicSkillShot,
+    CinematicSkillVisualLayer,
     SCENE_SPACING,
 )
 from app.universal.motion import MotionKeyframe, MotionTrack, SceneMotion
@@ -39,13 +40,29 @@ class FakeItem:
         self.kwargs = kwargs
 
 
+class FakePrint(FakeItem):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.x = kwargs.get("x", 0.0)
+        self.y = kwargs.get("y", 0.0)
+        self.w = kwargs.get("w", 0.0)
+        self.rot = 0.0
+        self.z = 0
+        self.t_in = kwargs.get("t_in", 0.0)
+        self.t_out = kwargs.get("t_out", 0.0)
+        self.sfx = ()
+
+    def size(self, _res):
+        return self.w, self.w / self.kwargs["aspect"]
+
+
 def fake_engine():
     return SimpleNamespace(
         Film=FakeFilm,
         Card=FakeItem,
         BigText=FakeItem,
         Counter=FakeItem,
-        Print=FakeItem,
+        Print=FakePrint,
         FilmFrame=FakeItem,
         ProceduralScene=FakeItem,
     )
@@ -615,5 +632,92 @@ def test_director_element_motion_rejects_unsupported_print_transform(tmp_path):
             [CinematicSkillShot(
                 1, kind="image", image_path=str(source),
                 director_shot_id=shot_id, scene_motion=motion,
+            )],
+        )
+
+
+def test_layered_parallax_shot_builds_depth_motion_and_preserves_png_alpha(tmp_path):
+    doc = make_doc(tmp_path)
+    shot_id = "layered-shot-001"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id=scene_id,
+        duration_frames=61,
+        tracks=(
+            MotionTrack("zoom", "camera", "camera", "zoom", (
+                MotionKeyframe(0, 0.95), MotionKeyframe(60, 1.05, "ease_in_out"),
+            )),
+            MotionTrack("pan-x", "camera", "camera", "pan_x", (
+                MotionKeyframe(0, 0.0), MotionKeyframe(60, 0.04, "ease_in_out"),
+            )),
+        ),
+    )
+    layers = []
+    for element_id, depth, order, color in (
+        ("background", 0.0, 0, (10, 20, 30, 255)),
+        ("midground", 0.5, 1, (40, 50, 60, 128)),
+        ("foreground", 1.0, 2, (70, 80, 90, 0)),
+    ):
+        source = tmp_path / f"{element_id}.png"
+        Image.new("RGBA", (160, 90), color).save(source)
+        layers.append(CinematicSkillVisualLayer(
+            element_id=element_id, image_path=str(source), depth=depth,
+            layer_order=order,
+        ))
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, kind="image", director_shot_id=shot_id,
+            scene_motion=motion, visual_layers=tuple(layers),
+        )],
+    )
+
+    rendered_layers = film.items[:3]
+    assert [item.target_id for item in rendered_layers] == [
+        "background", "midground", "foreground",
+    ]
+    assert all(item.motion.extra["parallax_enabled"] is True for item in rendered_layers)
+    assert all(item.motion.extra["parallax_layer_count"] == 3 for item in rendered_layers)
+    for item in rendered_layers:
+        staged = doc.prep / "photos" / f"{item.item.args[0]}.png"
+        assert staged.is_file()
+        with Image.open(staged) as image:
+            assert image.mode == "RGBA"
+    frame_motion = rendered_layers[0].motion
+    positions = {
+        element_id: next(
+            track for track in frame_motion.tracks
+            if track.target_type == "element"
+            and track.target_id == element_id
+            and track.property_name == "x"
+        ).keyframes[-1].value
+        for element_id in ("background", "midground", "foreground")
+    }
+    assert positions["background"] == pytest.approx(0.0)
+    assert positions["midground"] == pytest.approx(0.02)
+    assert positions["foreground"] == pytest.approx(0.04)
+
+
+def test_layered_parallax_rejects_missing_camera_pan_and_flattened_input(tmp_path):
+    doc = make_doc(tmp_path)
+    shot_id = "layered-shot-no-pan"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id=scene_id, duration_frames=61,
+        tracks=(MotionTrack("zoom", "camera", "camera", "zoom", (
+            MotionKeyframe(0, 1.0), MotionKeyframe(60, 1.1),
+        )),),
+    )
+    layers = []
+    for element_id, depth in (("back", 0.0), ("front", 1.0)):
+        source = tmp_path / f"{element_id}.png"
+        Image.new("RGBA", (160, 90), (1, 2, 3, 255)).save(source)
+        layers.append(CinematicSkillVisualLayer(element_id, str(source), depth))
+    with pytest.raises(CinematicSkillFilmBuildError, match="camera pan"):
+        CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+            doc, [CinematicSkillShot(
+                1, kind="image", director_shot_id=shot_id,
+                scene_motion=motion, visual_layers=tuple(layers),
             )],
         )
