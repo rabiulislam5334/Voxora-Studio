@@ -68,10 +68,17 @@ This does not complete all of VXP-10.5 or VXP-10. The coordinator is now consume
 The Director's curated `visual_subject` hint is now used as a high-priority signal during local asset ranking. A verified, rights-eligible asset whose declared tags or subject/keyword/description/prompt metadata contains the exact phrase receives a deterministic subject-match bonus above generic narration-token overlap. The same exact subject is included in the optional generation request metadata for provider-side traceability. This remains metadata matching, not image-content recognition or factual verification; documentary claims still require source review.
 
 
-## Opt-in Wikimedia Commons acquisition foundation (current PR)
+## Opt-in Wikimedia Commons acquisition foundation (PR #166 merged; CI VERIFIED)
 
-- Adds a provider-neutral helper around the public Wikimedia Commons MediaWiki Action API: search namespace 6 (files), request image URLs/dimensions and machine-readable licence metadata, then import a selected still through the existing content-addressed VisualAssetLibrary.
-- Search and download both require an explicit `allow_network=True`; the default path performs no network request. No script, narration or project data is uploaded.
-- Accepts only Public Domain, CC0, CC BY and CC BY-SA version labels; rejects NC/ND, unknown/missing licences, and CC BY/CC BY-SA results without attribution. This conservative filter does not replace checking the individual file page and applicable licence terms.
+- Adds a helper around the public Wikimedia Commons MediaWiki Action API: search namespace 6 (files), request image URLs/dimensions and machine-readable licence metadata, then import a selected still through the existing content-addressed VisualAssetLibrary.
+- Search and download both require explicit `allow_network=True`; the default path performs no network request. No full script or narration audio is uploaded.
+- Accepts only Public Domain, CC0, CC BY and CC BY-SA version labels; rejects NC/ND, unknown/missing licences, and CC BY/CC BY-SA results without attribution. The individual file page and applicable licence terms still require review.
 - Restricts media downloads to HTTPS Wikimedia Commons hosts, bounds API/image response sizes, validates downloaded bytes through the existing local image importer, and stores creator, credit, licence URL, usage terms, file page and original media URL in asset provenance.
-- This is an acquisition foundation, not yet an automatic Auto Produce network path. The Produce UI must expose a clear consent action before wiring the acquirer into the Director resolver. Search-result relevance is not factual verification; documentary claims still require source review. Video footage, semantic image recognition and target-PC acceptance remain open.
+
+## Auto Produce integration (current branch)
+
+- The Auto Produce UI exposes a disabled-by-default opt-in control and a second explicit confirmation before any Commons request/download.
+- Only a short Director visual-subject query is sent to Commons; the script and narration audio remain local.
+- Commons is consulted only after no suitable verified local asset exists. A result is imported only when its file title/description contains the exact Director subject phrase; shots without a subject require multiple narration-token matches.
+- Unmatched or unavailable Commons results preserve the existing local-generation/procedural fallback. Imported assets remain in the shared VisualAssetLibrary with licence and attribution provenance.
+- This is still-image acquisition, not video-footage acquisition or pixel-level factual verification. Documentary sources must be reviewed before publication; target-PC acceptance remains separate from CI.
