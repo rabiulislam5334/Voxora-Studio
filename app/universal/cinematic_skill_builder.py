@@ -17,7 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
+from app.universal.composition import CompositionCanvas, CompositionElement, SceneComposition, VisualTransform
 from app.universal.motion import SceneMotion, evaluate_scene_motion
+from app.universal.parallax_motion import ParallaxMotionError, add_layered_parallax_tracks
 
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
@@ -139,11 +141,12 @@ class _AnimatedFilmPrint:
     WORLD_WIDTH = 3200.0
     WORLD_HEIGHT = 1800.0
 
-    def __init__(self, item, motion, *, start_seconds, fps):
+    def __init__(self, item, motion, *, start_seconds, fps, target_id="visual"):
         self.item = item
         self.motion = motion
         self.start_seconds = float(start_seconds)
         self.fps = int(fps)
+        self.target_id = target_id
         self.z = item.z
         self.t_in = item.t_in
         self.t_out = item.t_out
@@ -240,6 +243,36 @@ class _AnimatedFilmPrint:
 
 
 @dataclass(frozen=True)
+class CinematicSkillVisualLayer:
+    """One independently supplied transparent layer for a 2.5D shot."""
+
+    element_id: str
+    image_path: str
+    depth: float
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 1.0
+    height: float = 1.0
+    layer_order: int = 0
+
+    def __post_init__(self):
+        if not isinstance(self.element_id, str) or not self.element_id.strip() or len(self.element_id) > 128:
+            raise CinematicSkillFilmBuildError("layer element_id must be a non-empty identifier")
+        if not isinstance(self.image_path, str) or not self.image_path.strip():
+            raise CinematicSkillFilmBuildError("layer image_path must be a non-empty local path")
+        for name in ("depth", "x", "y", "width", "height"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise CinematicSkillFilmBuildError(f"layer {name} must be a finite number")
+            if not 0.0 <= float(value) <= 1.0:
+                raise CinematicSkillFilmBuildError(f"layer {name} must be between 0 and 1")
+        if self.width <= 0 or self.height <= 0 or self.x + self.width > 1 or self.y + self.height > 1:
+            raise CinematicSkillFilmBuildError("layer bounds must form a positive rectangle inside the normalized canvas")
+        if isinstance(self.layer_order, bool) or not isinstance(self.layer_order, int):
+            raise CinematicSkillFilmBuildError("layer_order must be an integer")
+
+
+@dataclass(frozen=True)
 class CinematicSkillShot:
     """Optional visual direction for one narration line.
 
@@ -262,6 +295,7 @@ class CinematicSkillShot:
     scene_motion: Optional[SceneMotion] = None
     procedural_theme: Optional[str] = None
     subject: Optional[str] = None
+    visual_layers: tuple[CinematicSkillVisualLayer, ...] = ()
 
 
 class CinematicSkillFilmBuilder:
