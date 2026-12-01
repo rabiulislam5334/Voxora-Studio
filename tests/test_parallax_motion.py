@@ -96,3 +96,22 @@ def test_parallax_requires_two_visible_layers_and_camera_motion():
         add_layered_parallax_tracks(_composition(), static, depth_by_element={
             "background": 0.0, "midground": 0.5, "foreground": 1.0,
         })
+
+def test_parallax_rejects_conflicting_existing_element_position_tracks():
+    composition = _composition()
+    original = _motion()
+    conflicting = SceneMotion(
+        scene_id=original.scene_id,
+        duration_frames=original.duration_frames,
+        tracks=original.tracks + (
+            MotionTrack(
+                "existing-midground-x", "element", "midground", "x",
+                (MotionKeyframe(0, 0.15), MotionKeyframe(10, 0.20)),
+            ),
+        ),
+    )
+    with pytest.raises(ParallaxMotionError, match="already has"):
+        add_layered_parallax_tracks(
+            composition, conflicting,
+            depth_by_element={"background": 0.0, "midground": 0.5, "foreground": 1.0},
+        )
