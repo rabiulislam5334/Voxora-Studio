@@ -205,6 +205,7 @@ def _acquire_commons_still(
     acquirer: WikimediaCommonsAcquirer,
     library: VisualAssetLibrary,
     profile: ChannelProfile,
+    cancel=None,
 ) -> Optional[VisualAsset]:
     """Search by a narrow subject and import only a title/description-matched result."""
     subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
@@ -216,11 +217,19 @@ def _acquire_commons_still(
     if not query:
         return None
     try:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
         candidates = acquirer.search(query, allow_network=True, limit=8)
+        if cancel is not None:
+            cancel.raise_if_cancelled()
         for candidate in candidates:
+            if cancel is not None:
+                cancel.raise_if_cancelled()
             if not _commons_result_matches_shot(candidate, shot, narration_text):
                 continue
             asset = acquirer.import_result(candidate, library, allow_network=True)
+            if cancel is not None:
+                cancel.raise_if_cancelled()
             if (
                 not library.verify_asset(asset)
                 or not _rights_eligible(asset)
@@ -250,6 +259,7 @@ def resolve_director_plan_visuals(
     allow_api_key: bool = False,
     commons_acquirer: Optional[WikimediaCommonsAcquirer] = None,
     allow_commons_acquisition: bool = False,
+    cancel=None,
     progress=None,
 ) -> DirectorVisualResolution:
     """Resolve every approved Director shot to a verified asset or diagnostic.
@@ -300,6 +310,8 @@ def resolve_director_plan_visuals(
         raise ShotVisualAcquisitionError("commons_acquirer must be a WikimediaCommonsAcquirer or null")
     if allow_commons_acquisition and commons_acquirer is None:
         raise ShotVisualAcquisitionError("Commons acquisition requires an injected acquirer")
+    if cancel is not None and not callable(getattr(cancel, "raise_if_cancelled", None)):
+        raise ShotVisualAcquisitionError("cancel must provide raise_if_cancelled() or be null")
     for name, value in (("allow_network", allow_network), ("allow_api_key", allow_api_key)):
         if not isinstance(value, bool):
             raise ShotVisualAcquisitionError(f"{name} must be a boolean")
@@ -309,6 +321,8 @@ def resolve_director_plan_visuals(
     resolved: list[ShotVisualResolution] = []
     units_by_id = {unit.unit_id: unit for unit in narration_source.units}
     for shot in plan.shots:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
         if not isinstance(shot.visual_prompt, str) or not shot.visual_prompt.strip():
             raise ShotVisualAcquisitionError(f"Director shot {shot.shot_id} has no approved visual prompt")
         scene_id = scene_by_shot[shot.shot_id]
@@ -336,7 +350,7 @@ def resolve_director_plan_visuals(
         if allow_commons_acquisition and commons_acquirer is not None:
             asset = _acquire_commons_still(
                 shot, narration_text, acquirer=commons_acquirer,
-                library=asset_library, profile=profile,
+                library=asset_library, profile=profile, cancel=cancel,
             )
             if asset is not None:
                 resolved.append(ShotVisualResolution(
