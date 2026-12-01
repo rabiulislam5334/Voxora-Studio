@@ -430,7 +430,7 @@ class CinematicSkillFilmBuilder:
             raise CinematicSkillFilmBuildError(f"prepared visual metadata is invalid: {exc}") from exc
         if not isinstance(metadata, dict):
             raise CinematicSkillFilmBuildError("prepared visual metadata must be an object")
-        metadata[key] = {"w": width, "h": height, "kind": "layer" if preserve_alpha else "photo"}
+        metadata[key] = {"w": width, "h": height, "kind": "photo"}
         fd, temp_meta_name = tempfile.mkstemp(prefix=".voxora-meta-", suffix=".json", dir=str(photos_dir))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
