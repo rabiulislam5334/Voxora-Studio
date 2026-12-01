@@ -232,7 +232,7 @@ def _layer_metadata(asset: VisualAsset):
     order = value.get("layer_order")
     if not isinstance(group_id, str) or not group_id.strip() or len(group_id) > 128:
         return None
-    if role not in {"background", "midground", "foreground"}:
+    if not isinstance(role, str) or role not in {"background", "midground", "foreground"}:
         return None
     if isinstance(depth, bool) or not isinstance(depth, (int, float)) or not math.isfinite(float(depth)) or not 0 <= depth <= 1:
         return None
@@ -251,7 +251,7 @@ def _layer_metadata(asset: VisualAsset):
         or values["y"] + values["height"] > 1
     ):
         return None
-    if isinstance(order, bool) or not isinstance(order, int):
+    if isinstance(order, bool) or not isinstance(order, int) or order < 0:
         return None
     return {
         "group_id": group_id, "role": role, "depth": float(depth),
@@ -357,14 +357,18 @@ def _rank_layer_groups(
             intent in asset.tags or asset.metadata.get("intent") == intent
             for asset, _metadata in members
         )
-        style_match = any(
-            bool(profile_style_tags.intersection(
-                set(asset.metadata.get("style_tags", ()))
-                if isinstance(asset.metadata.get("style_tags", ()), (list, tuple))
-                else ({asset.metadata["style_tags"]} if isinstance(asset.metadata.get("style_tags"), str) else set())
-            ))
-            for asset, _metadata in members
-        )
+        style_match = False
+        for asset, _metadata in members:
+            raw_style_tags = asset.metadata.get("style_tags", ())
+            if isinstance(raw_style_tags, str):
+                raw_style_tags = (raw_style_tags,)
+            asset_style_tags = (
+                {tag for tag in raw_style_tags if isinstance(tag, str)}
+                if isinstance(raw_style_tags, (list, tuple)) else set()
+            )
+            if profile_style_tags.intersection(asset_style_tags):
+                style_match = True
+                break
         if not overlap and not intent_match and not subject_match:
             continue
         score = len(overlap) * 2 + (20 if subject_match else 0) + (4 if intent_match else 0) + (1 if style_match else 0)
