@@ -42,6 +42,7 @@ from app.universal.director_visual_acquisition import (
     resolve_director_plan_visuals,
 )
 from app.universal.wikimedia_commons import WikimediaCommonsAcquirer
+from app.universal.visual_attribution_manifest import serialize_visual_attribution_manifest
 from app.universal.render_orchestrator import RenderGraph, RenderStage, SequentialRenderOrchestrator
 from app.workers.cancel import CancelToken
 
@@ -232,6 +233,7 @@ class CinematicSkillAutoProduceResult:
     aligned_word_count: int
     language: str
     visual_resolution: Optional[DirectorVisualResolution] = None
+    visual_attribution_manifest: Optional[Path] = None
 
 
 class CinematicSkillAutoProduceWorkflow:
@@ -303,6 +305,9 @@ class CinematicSkillAutoProduceWorkflow:
             audio_path = Path(narration_audio).expanduser().resolve()
             if not audio_path.is_file():
                 raise CinematicSkillAutoProduceError("supplied narration audio file does not exist")
+            manifest_path = Path(destination).expanduser().resolve().with_suffix(".visual-sources.json")
+            if manifest_path.exists() or manifest_path.is_symlink():
+                raise CinematicSkillAutoProduceError("refusing to overwrite an existing visual attribution manifest")
             if token is not None:
                 token.raise_if_cancelled()
             if (profile is None) != (asset_library is None):
@@ -352,6 +357,7 @@ class CinematicSkillAutoProduceWorkflow:
                 "audio_path": audio_path,
                 "audio_info": info,
                 "workspace": workspace,
+                "manifest_path": manifest_path,
             }
 
         def prepare_visuals(context, outputs, token, progress):
@@ -521,12 +527,23 @@ class CinematicSkillAutoProduceWorkflow:
                 film = self._film_builder.build(
                     doc, shots=director_shots, look=look, fps=fps,
                 )
+            manifest_text = None
+            if visual_resolution is not None:
+                try:
+                    manifest_text = serialize_visual_attribution_manifest(
+                        visual_resolution, asset_library.load_catalog()
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise CinematicSkillAutoProduceError(
+                        f"could not prepare visual attribution manifest: {exc}"
+                    ) from exc
             if progress:
                 progress(1.0, "Narration and approved visuals prepared")
             return {
                 "doc": doc,
                 "film": film,
                 "visual_resolution": visual_resolution,
+                "visual_attribution_manifest_text": manifest_text,
                 "director_shots": tuple(director_shots) if director_plan is not None else (),
             }
 
@@ -631,6 +648,30 @@ class CinematicSkillAutoProduceWorkflow:
                         )) if progress else None
                     ),
                 )
+            manifest_text = prepared.get("visual_attribution_manifest_text")
+            if manifest_text is not None:
+                manifest_path = validated["manifest_path"]
+                temporary_manifest = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w", encoding="utf-8", newline="\\n",
+                        prefix=f".{manifest_path.stem}.", suffix=".tmp",
+                        dir=str(manifest_path.parent), delete=False,
+                    ) as stream:
+                        temporary_manifest = Path(stream.name)
+                        stream.write(manifest_text)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    if token is not None:
+                        token.raise_if_cancelled()
+                    os.replace(temporary_manifest, manifest_path)
+                except OSError as exc:
+                    raise CinematicSkillAutoProduceError(
+                        f"could not publish visual attribution manifest: {exc}"
+                    ) from exc
+                finally:
+                    if temporary_manifest is not None:
+                        temporary_manifest.unlink(missing_ok=True)
             if progress:
                 progress(1.0, "Final MP4 rendered and validated")
             return render
@@ -649,6 +690,10 @@ class CinematicSkillAutoProduceWorkflow:
                 aligned_word_count=word_count,
                 language=language.strip(),
                 visual_resolution=prepared["visual_resolution"],
+                visual_attribution_manifest=(
+                    validated["manifest_path"]
+                    if prepared.get("visual_attribution_manifest_text") is not None else None
+                ),
             )
 
         graph = RenderGraph((
