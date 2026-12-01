@@ -1386,7 +1386,7 @@ class ProceduralScene(Item):
     """
     z = -5
     HALF_W, HALF_H = 2700, 1500
-    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave")
+    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave", "spacecraft")
     _THEME_MOTIF = {
         "map": "route", "timeline": "route", "evidence": "route",
         "diagram": "network", "question_reveal": "network",
@@ -1546,6 +1546,54 @@ class ProceduralScene(Item):
         c.drawLine(cur, -700, cur, 700, paint(pal["hi"], 0.22 * a, stroke=4))
         c.drawCircle(cur, -260 + 150 * math.sin(cur / 330 + u * 0.8 + self.seed), 26,
                      paint(pal["glint"], a, blur=16))
+
+    def _draw_spacecraft(self, c, u, a):
+        """Draw an explicitly illustrative deep-space probe silhouette.
+
+        The dish, equipment bus, magnetometer boom and RTG cylinders are
+        simplified visual cues, not a scale-accurate Voyager reconstruction.
+        """
+        pal = self.pal
+        drift_x = 110 * math.sin(u * 0.12)
+        drift_y = 38 * math.sin(u * 0.17)
+        c.save()
+        try:
+            c.translate(drift_x, drift_y)
+            c.rotate(2.2 * math.sin(u * 0.09))
+            # High-gain dish: rim, bowl and feed support.
+            dish = skia.Path()
+            dish.moveTo(-720, -360)
+            dish.quadTo(-1160, 0, -720, 360)
+            dish.quadTo(-830, 0, -720, -360)
+            c.drawPath(dish, paint(pal["hi"], 0.88 * a, stroke=16))
+            c.drawLine(-735, 0, -210, 0, paint(pal["glint"], 0.8 * a, stroke=12))
+            c.drawLine(-460, -215, -210, 0, paint(pal["line"], 0.72 * a, stroke=10))
+            c.drawLine(-460, 215, -210, 0, paint(pal["line"], 0.72 * a, stroke=10))
+            # Equipment bus and thermal blanket panels.
+            c.drawRect(skia.Rect.MakeLTRB(-210, -180, 230, 180),
+                       paint(pal["warm"], 0.94 * a))
+            c.drawRect(skia.Rect.MakeLTRB(-210, -180, 230, 180),
+                       paint(pal["hi"], 0.9 * a, stroke=12))
+            for gx in (-130, -20, 90):
+                c.drawLine(gx, -165, gx, 165, paint(pal["mark"], 0.7 * a, stroke=7))
+            # Long magnetometer boom and instrument package.
+            c.drawLine(230, 0, 1240, -260, paint(pal["line"], 0.9 * a, stroke=15))
+            c.drawCircle(1240, -260, 72, paint(pal["node"], 0.9 * a))
+            c.drawCircle(1240, -260, 105, paint(pal["glow"], 0.28 * a, stroke=9))
+            # RTG boom with three dark cylindrical generators.
+            c.drawLine(0, 180, 120, 600, paint(pal["line"], 0.9 * a, stroke=22))
+            for i in range(3):
+                gy = 330 + i * 125
+                c.drawRoundRect(skia.Rect.MakeLTRB(45, gy - 38, 205, gy + 38),
+                                28, 28, paint(pal["deep"], 0.98 * a))
+                c.drawRoundRect(skia.Rect.MakeLTRB(45, gy - 38, 205, gy + 38),
+                                28, 28, paint(pal["hi"], 0.75 * a, stroke=8))
+            # Slow signal pulses travel away from the probe.
+            for i in range(3):
+                px = 420 + ((u * 150 + i * 420) % 1250)
+                c.drawCircle(px, -430, 12, paint(pal["glint"], 0.82 * a, blur=18))
+        finally:
+            c.restore()
 
     def draw(self, c, res, t):
         u = max(0.0, t - self.t_in)

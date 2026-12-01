@@ -20,7 +20,7 @@ Regression render `test3.mp4` showed 12.0 s (27%) of blank, washed-out board fra
 - **Coverage through pauses.** A scene owns the timeline from its own start until the next line starts (or the film ends): `span_end = max(line.end, next_line.start)`. The first scene starts at `t = 0`, so lead-in silence is covered. Narration pauses and trailing silence no longer expose the board. Cards, stills, counters and frames hold through the pause as well; word-level emphasis items keep their own window.
 - **Camera hold.** After a scene's arrival (or Director motion) keys, the builder adds a hold key at `span_end - 1/fps` with the final pose, and a `t = 0` key when there is lead-in silence. The monotone camera spline therefore stays on the scene instead of gliding toward a scene that has not started. Scene-to-scene changes remain hard cuts.
 - **Spacing.** `SCENE_SPACING = 6000` world units (was 3600). Procedural backdrops are 5400 × 3000 units, larger than any permitted view (zoom ≥ 0.70 plus pan/shake), and 6000 keeps a neighbouring scene out of frame.
-- **Motif and accent selection.** `select_procedural_motif(theme, text, index, previous)` ranks the Director intent's candidate motifs (orbit, route, network, bars, rings, wave) by keyword hits in the spoken line, rotates by a stable hash when there are no hits, never repeats the previous scene's motif, and picks one of three coherent navy accent palettes. The Director intent bounds the choice. This is cosmetic variety, not semantic understanding, and the motifs carry no factual data.
+- **Motif and accent selection.** `select_procedural_motif(theme, text, index, previous, subject)` ranks the Director intent's candidate motifs (orbit, route, network, bars, rings, wave) by keyword hits in the spoken line, rotates by a stable hash when there are no hits, and picks one of three coherent navy accent palettes. A curated exact subject such as Voyager 1/2 or spacecraft selects a dedicated animated spacecraft schematic, preserving subject continuity across its narration units. The Director intent still bounds generic choices. These remain illustrative graphics, not factual data or semantic image recognition.
 - **Script-derived label.** `derive_scene_label` takes the line's opening words (leading stopwords dropped, at most 6 words / 38 characters). It returns an empty label for blank or non-Latin text because the fallback font has no such glyphs. An explicit shot `subject` still wins; the Director handoff now passes the excerpt instead of the generic `shot_type` (kept only as a fallback).
 
 ### Engine (`app/universal/cinematic_skill/engine.py`)
@@ -65,3 +65,11 @@ Regression render `test3.mp4` showed 12.0 s (27%) of blank, washed-out board fra
 - These tests use injected fake alignment/rendering components. They do not prove actual Stable-ts accuracy, real Skia rendering, Windows performance, or English/Bengali model quality.
 - Required next gates: Windows + Ubuntu CI for this PR; then a real 30–60 second English audio render on the user's Windows PC. Bengali alignment must be benchmarked separately before claiming support quality.
 - The first target-PC acceptance must confirm final MP4 has H.264 video + AAC narration, correct duration, no silent/missing voice, and no manually assigned scene assets.
+
+
+## Script-subject-driven procedural visuals (PR candidate)
+
+- The approved Director's exact `visual_subject` now reaches the Film fallback instead of being replaced by a generic line excerpt.
+- Voyager 1/2, spacecraft, space probe and interstellar probe subjects select a dedicated animated deep-space probe schematic rather than a generic orbit/network/wave motif.
+- The schematic uses a simplified high-gain dish, equipment bus, instrument boom and RTG cues, with restrained motion. It is explicitly labelled ILLUSTRATIVE; it is not a scale-accurate reconstruction or documentary evidence.
+- This is a narrow script-specific fallback improvement. It does not add photo recognition, web search, real footage acquisition, character animation, or complete VXP-10.

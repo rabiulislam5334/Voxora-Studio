@@ -170,7 +170,8 @@ def build_cinematic_skill_handoff(
             # Script-derived caption; the generic shot type is only a fallback
             # for blank or non-Latin lines (the fallback font has no such glyphs).
             subject=(
-                derive_scene_label(line.spoken_text)
+                shot.visual_subject
+                or derive_scene_label(line.spoken_text)
                 or shot.shot_type.replace("_", " ")
             ),
         ))
