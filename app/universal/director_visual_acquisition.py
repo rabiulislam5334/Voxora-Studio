@@ -135,7 +135,7 @@ def _asset_subject_match(asset: VisualAsset, subject: str) -> bool:
                 values.append(value)
             elif isinstance(value, (list, tuple)):
                 values.extend(item for item in value if isinstance(item, str))
-            r"(?<!\w)" + re.escape(subject) + r"(?!\w)",
+    pattern = r"(?<!\w)" + re.escape(subject) + r"(?!\w)"
     return any(re.search(pattern, value, flags=re.IGNORECASE) for value in values)
 
 
@@ -191,7 +191,7 @@ def _commons_result_matches_shot(result, shot: DirectorShot, narration_text: str
     subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
     if subject:
         return bool(re.search(
-            r"(?<!\\w)" + re.escape(subject) + r"(?!\\w)",
+            r"(?<!\w)" + re.escape(subject) + r"(?!\w)",
             haystack,
             flags=re.IGNORECASE,
         ))
