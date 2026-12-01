@@ -215,7 +215,7 @@ def _png_has_alpha(path: Path) -> bool:
         return False
     return (
         len(header) >= 26
-        and header[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+        and header[:8] == b"\x89PNG\r\n\x1a\n"
         and header[12:16] == b"IHDR"
         and header[25] in {4, 6}
     )
