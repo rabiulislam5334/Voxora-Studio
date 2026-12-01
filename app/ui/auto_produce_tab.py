@@ -22,6 +22,7 @@ from app.universal.visual_generation_settings import (
     VisualGenerationSettingsError,
     load_local_image_generation_settings,
 )
+from app.universal.wikimedia_commons import WikimediaCommonsAcquirer
 from app.universal.supplied_narration_input import build_line_aligned_narration_source
 from app.workers.cancel import CancelToken
 
@@ -52,6 +53,7 @@ class AutoProduceTab(ttk.Frame):
         self._profile_var = tk.StringVar(value="No applied channel profile")
         self._script_var = tk.StringVar(value="Script: not checked")
         self._use_local_generation_var = tk.BooleanVar(value=False)
+        self._use_commons_acquisition_var = tk.BooleanVar(value=False)
         self._build()
 
     def _build(self) -> None:
@@ -115,7 +117,7 @@ class AutoProduceTab(ttk.Frame):
         ttk.Label(
             info,
             text="A local alignment runtime (Stable-ts) and the optional Cinematic Skill renderer are required. "
-                 "No paid API or network generation is enabled by this tab.",
+                 "No paid API or remote image-generation service is enabled by this tab.",
             style="Muted.TLabel", wraplength=880, justify="left",
         ).pack(anchor="w", pady=(8, 0))
         ttk.Checkbutton(
@@ -123,6 +125,17 @@ class AutoProduceTab(ttk.Frame):
             text="Use configured Stable Diffusion.cpp for missing shot images (local CPU; may be slow)",
             variable=self._use_local_generation_var,
         ).pack(anchor="w", pady=(8, 0))
+        ttk.Checkbutton(
+            info,
+            text="Allow Wikimedia Commons to search and import licensed still images for unmatched shots",
+            variable=self._use_commons_acquisition_var,
+        ).pack(anchor="w", pady=(6, 0))
+        ttk.Label(
+            info,
+            text="When enabled, only short subject terms derived from the Director plan/narration are sent to Wikimedia Commons; "
+                 "your full script and narration audio are not uploaded. Imported images retain source and licence details.",
+            style="Muted.TLabel", wraplength=880, justify="left",
+        ).pack(anchor="w", pady=(3, 0))
 
         actions = ttk.Frame(self, style="App.TFrame")
         actions.grid(row=4, column=0, sticky="ew", pady=(4, 8))
@@ -302,6 +315,18 @@ class AutoProduceTab(ttk.Frame):
         ):
             return
 
+        allow_commons_acquisition = self._use_commons_acquisition_var.get()
+        if allow_commons_acquisition and not messagebox.askyesno(
+            "Allow Wikimedia Commons acquisition?",
+            "Voxora will send short visual-subject search terms to Wikimedia Commons and may download "
+            "matching still images for shots without a suitable local asset. Your full script and narration "
+            "audio are not uploaded. Imported images keep source, creator, attribution and licence metadata. "
+            "Search relevance is not proof of factual accuracy; review documentary images before publishing. "
+            "Continue?",
+            parent=self,
+        ):
+            return
+
         folder = Path(self._folder_var.get().strip() or self._ctx.config.output_dir)
         destination = folder / f"{self._safe_name(self._name_var.get() or self._ctx.script.get_project_name())}.mp4"
         if destination.is_symlink() or (destination.exists() and not destination.is_file()):
@@ -349,6 +374,8 @@ class AutoProduceTab(ttk.Frame):
                 visual_provider_id=visual_provider_id,
                 allow_network=False,
                 allow_api_key=False,
+                commons_acquirer=(WikimediaCommonsAcquirer() if allow_commons_acquisition else None),
+                allow_commons_acquisition=allow_commons_acquisition,
                 cancel=self._token,
                 on_progress=lambda fraction, message: self._ctx.bridge.dispatch(
                     self._apply_progress, fraction, message,

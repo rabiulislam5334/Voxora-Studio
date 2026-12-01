@@ -20,6 +20,7 @@ from app.universal.visual_generation import (
     VisualGenerationProviderDescriptor,
 )
 from app.universal.visual_generation_runtime import VisualGenerationRuntime
+from app.universal.wikimedia_commons import CommonsImageResult, WikimediaCommonsAcquirer
 
 
 def _profile():
@@ -234,3 +235,75 @@ def test_exact_script_subject_outweighs_generic_keyword_overlap(tmp_path):
     assert result.shots[0].status == "selected"
     assert result.shots[0].asset_id == exact.asset_id
     assert result.shots[0].asset_id != generic.asset_id
+
+
+
+def test_commons_acquisition_is_never_called_without_explicit_consent(tmp_path, monkeypatch):
+    script = "Why did Voyager 1 travel beyond the solar system?"
+    narration_source = segment_narration(script, source_id="voyager-commons-off", total_duration_ms=5000)
+    profile = _profile()
+    plan = ProductionDirector().create_plan(narration_source, profile)
+    library = VisualAssetLibrary(tmp_path / "library")
+
+    def unexpected_search(*args, **kwargs):
+        raise AssertionError("Commons search must remain disabled without consent")
+
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search", unexpected_search)
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True, commons_acquirer=WikimediaCommonsAcquirer(),
+        allow_commons_acquisition=False,
+    )
+    assert all(item.status == "unresolved" for item in result.shots)
+
+
+def test_commons_import_requires_exact_director_subject_match(tmp_path, monkeypatch):
+    script = "Why did Voyager 1 travel beyond the solar system?"
+    narration_source = segment_narration(script, source_id="voyager-commons-on", total_duration_ms=5000)
+    profile = _profile()
+    plan = ProductionDirector().create_plan(narration_source, profile)
+    assert plan.shots[0].visual_subject == "Voyager 1"
+    library = VisualAssetLibrary(tmp_path / "library")
+    irrelevant = CommonsImageResult(
+        title="File:Solar system illustration.png", description="Planets orbiting the Sun",
+        creator="Artist", credit="Archive", license_short_name="CC BY 4.0",
+        license_url="https://creativecommons.org/licenses/by/4.0/", usage_terms="CC BY 4.0",
+        attribution="Artist — Archive",
+        file_page_url="https://commons.wikimedia.org/wiki/File:Solar_system_illustration.png",
+        download_url="https://upload.wikimedia.org/wikipedia/commons/a/a.png",
+        media_type="image/png", width=32, height=24, search_query="Voyager 1",
+    )
+    matching = CommonsImageResult(
+        title="File:Voyager 1 spacecraft.jpg", description="Voyager 1 spacecraft probe",
+        creator="NASA", credit="NASA/JPL", license_short_name="Public domain",
+        license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+        usage_terms="Public domain", attribution="NASA — NASA/JPL",
+        file_page_url="https://commons.wikimedia.org/wiki/File:Voyager_1_spacecraft.jpg",
+        download_url="https://upload.wikimedia.org/wikipedia/commons/a/a.png",
+        media_type="image/png", width=32, height=24, search_query="Voyager 1",
+    )
+    searched = []
+
+    def fake_search(self, query, *, allow_network=False, limit=8):
+        searched.append((query, allow_network, limit))
+        return (irrelevant, matching)
+
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search", fake_search)
+    monkeypatch.setattr(
+        "app.universal.wikimedia_commons._read_url",
+        lambda url, *, timeout, max_bytes: _png_bytes(),
+    )
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True, commons_acquirer=WikimediaCommonsAcquirer(),
+        allow_commons_acquisition=True,
+    )
+    first = result.shots[0]
+    assert searched[0] == ("Voyager 1", True, 8)
+    assert first.status == "selected"
+    assert first.source == "wikimedia-commons"
+    assert first.asset_id is not None and first.asset_path is not None
+    imported = next(asset for asset in library.load_catalog().assets if asset.asset_id == first.asset_id)
+    assert imported.provenance is not None
+    assert imported.provenance.source == "wikimedia-commons"
+    assert imported.provenance.attribution == "NASA — NASA/JPL"

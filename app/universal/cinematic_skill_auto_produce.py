@@ -41,6 +41,7 @@ from app.universal.director_visual_acquisition import (
     ShotVisualAcquisitionError,
     resolve_director_plan_visuals,
 )
+from app.universal.wikimedia_commons import WikimediaCommonsAcquirer
 from app.universal.render_orchestrator import RenderGraph, RenderStage, SequentialRenderOrchestrator
 from app.workers.cancel import CancelToken
 
@@ -283,6 +284,8 @@ class CinematicSkillAutoProduceWorkflow:
         visual_provider_id: Optional[str] = None,
         allow_network: bool = False,
         allow_api_key: bool = False,
+        commons_acquirer: Optional[WikimediaCommonsAcquirer] = None,
+        allow_commons_acquisition: bool = False,
         character_actions: Optional[Sequence[CharacterActionOverlay]] = None,
         cancel: Optional[CancelToken] = None,
         on_progress: Optional[Callable[[float, str], None]] = None,
@@ -319,6 +322,15 @@ class CinematicSkillAutoProduceWorkflow:
                 raise CinematicSkillAutoProduceError("character_actions require an approved DirectorPlan")
             if not isinstance(allow_network, bool) or not isinstance(allow_api_key, bool):
                 raise CinematicSkillAutoProduceError("visual network/API-key consent flags must be booleans")
+            if not isinstance(allow_commons_acquisition, bool):
+                raise CinematicSkillAutoProduceError("Commons acquisition consent must be a boolean")
+            if allow_commons_acquisition and (
+                director_plan is None or profile is None or asset_library is None
+                or not isinstance(commons_acquirer, WikimediaCommonsAcquirer)
+            ):
+                raise CinematicSkillAutoProduceError(
+                    "Commons acquisition requires a DirectorPlan, active profile, asset library and acquirer"
+                )
             if progress:
                 progress(0.1, "Inspecting supplied narration")
             info = self._ffmpeg.probe(audio_path, cancel=token)
@@ -430,6 +442,9 @@ class CinematicSkillAutoProduceWorkflow:
                             provider_id=visual_provider_id,
                             allow_network=allow_network,
                             allow_api_key=allow_api_key,
+                            commons_acquirer=commons_acquirer,
+                            allow_commons_acquisition=allow_commons_acquisition,
+                            cancel=token,
                             progress=(
                                 (lambda event: progress(
                                     0.12 + 0.18 * max(
