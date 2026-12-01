@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import string
 import tempfile
 import textwrap
@@ -100,7 +101,7 @@ def select_procedural_motif(
     is a curated visual hint, not image recognition or factual verification.
     """
     subject_text = (subject or "").casefold()
-    if any(re.search(r"(?<!\\w)" + re.escape(term) + r"(?!\\w)", subject_text)
+    if any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", subject_text)
            for term in ("voyager 1", "voyager 2", "spacecraft", "space probe", "interstellar probe")):
         digest = int(hashlib.sha256((text or "").casefold().encode("utf-8")).hexdigest()[:8], 16)
         return "spacecraft", (digest + index) % _ACCENT_COUNT
