@@ -48,7 +48,6 @@ def build_visual_attribution_manifest(
             "file_title": metadata.get("file_title"),
             "description": metadata.get("description"),
             "original_media_url": metadata.get("original_media_url"),
-            "diagnostic": shot.diagnostic,
         })
     return {
         "schema_version": 1,
