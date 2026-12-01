@@ -74,6 +74,7 @@ class DirectorShot:
     visual_subject: Optional[str] = None
 
     def to_dict(self) -> dict:
+        visual_subject = self.visual_subject or _extract_visual_subject(self.visual_prompt)
         return {
             "shot_id": self.shot_id,
             "narration_unit_ids": list(self.narration_unit_ids),
@@ -86,7 +87,7 @@ class DirectorShot:
             "confidence": self.confidence,
             "rationale": list(self.rationale),
             "tags": list(self.tags),
-            **({"visual_subject": self.visual_subject} if self.visual_subject else {}),
+            **({"visual_subject": visual_subject} if visual_subject else {}),
         }
 
 
