@@ -97,7 +97,12 @@ def _validated_file_page_url(value: Any) -> str:
     if not isinstance(value, str):
         raise WikimediaCommonsError("Commons did not provide a file description page")
     parsed = urlsplit(value)
-    if parsed.scheme != "https" or parsed.hostname != "commons.wikimedia.org":
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise WikimediaCommonsError("Refusing an unsafe file description page") from exc
+    if (parsed.scheme != "https" or parsed.hostname != "commons.wikimedia.org"
+            or parsed.username or parsed.password or port not in (None, 443)):
         raise WikimediaCommonsError("Refusing a non-Commons file description page")
     return value
 
