@@ -78,7 +78,7 @@ The Director's curated `visual_subject` hint is now used as a high-priority sign
 ## Auto Produce integration (current branch)
 
 - The Auto Produce UI exposes a disabled-by-default opt-in control and a second explicit confirmation before any Commons request/download.
-- Only a short Director visual-subject query is sent to Commons; the script and narration audio remain local.
+- Only a short Director visual-subject phrase (or a bounded narration-term query when no subject hint exists) is sent to Commons; the full script and narration audio remain local.
 - Commons is consulted only after no suitable verified local asset exists. A result is imported only when its file title/description contains the exact Director subject phrase; shots without a subject require multiple narration-token matches.
 - Unmatched or unavailable Commons results preserve the existing local-generation/procedural fallback. Imported assets remain in the shared VisualAssetLibrary with licence and attribution provenance.
 - This is still-image acquisition, not video-footage acquisition or pixel-level factual verification. Documentary sources must be reviewed before publication; target-PC acceptance remains separate from CI.
