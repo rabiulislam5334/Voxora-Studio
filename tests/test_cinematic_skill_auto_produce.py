@@ -495,3 +495,107 @@ def test_visual_resolution_rejects_selected_asset_without_path():
 
     with pytest.raises(CinematicSkillAutoProduceError, match="missing its asset ID or local path"):
         _attach_resolved_visual(shot, resolution)
+
+
+def _mux_with_qc(tmp_path, monkeypatch, qc, *, destination_name="final.mp4"):
+    """Run the muxer against a fully valid stubbed MP4 whose only variable is the QC result."""
+    ffmpeg = _ffmpeg(tmp_path)
+    silent = tmp_path / "silent.mp4"
+    narration = tmp_path / "narration.wav"
+    destination = tmp_path / destination_name
+    silent.write_bytes(b"silent")
+    narration.write_bytes(b"narration")
+    monkeypatch.setattr(ffmpeg, "require", lambda: Path("ffmpeg.exe"))
+    monkeypatch.setattr(
+        ffmpeg, "run_args",
+        lambda args, cancel=None, timeout=600.0: Path(args[-1]).write_bytes(b"muxed"),
+    )
+    monkeypatch.setattr(
+        ffmpeg, "probe_structured",
+        lambda path, cancel=None: SimpleNamespace(
+            format_duration_s=8.0,
+            streams=(
+                SimpleNamespace(codec_type="video", codec_name="h264", duration_s=8.0),
+                SimpleNamespace(codec_type="audio", codec_name="aac", duration_s=8.0),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        ffmpeg, "probe_frame_timestamps",
+        lambda path, expected_fps, cancel=None: SimpleNamespace(
+            frame_count=192, missing_timestamp_count=0, non_monotonic_count=0,
+            cfr_interval_mismatch_count=0,
+        ),
+    )
+    monkeypatch.setattr(
+        "app.universal.cinematic_skill_auto_produce.inspect_visual_anomalies",
+        lambda ffmpeg, path, cancel=None: qc,
+    )
+    run = lambda: SuppliedNarrationMuxer(ffmpeg).render(  # noqa: E731
+        silent, narration, object(), destination, SimpleNamespace(fps=24, total_frames=192),
+    )
+    return run, destination
+
+
+def _qc(**overrides):
+    base = dict(max_black_duration_s=0.0, max_freeze_duration_s=0.0,
+                max_washed_out_duration_s=0.0, washed_out_spans=())
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def test_muxer_rejects_sustained_washed_out_frames_with_actionable_timestamps(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_washed_out_duration_s=2.0, washed_out_spans=((6.8, 8.8), (14.0, 15.4)),
+    ))
+    with pytest.raises(CinematicSkillAutoProduceError) as raised:
+        run()
+    message = str(raised.value)
+    assert "blank or washed-out" in message
+    assert "2.00s" in message and "6.8-8.8s" in message and "14.0-15.4s" in message
+    assert not destination.exists()
+    assert not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_washed_out_rejection_leaves_an_earlier_valid_output_untouched(tmp_path, monkeypatch):
+    previous = tmp_path / "previous-valid.mp4"
+    previous.write_bytes(b"earlier valid render")
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_washed_out_duration_s=1.4, washed_out_spans=((3.0, 4.4),),
+    ))
+    with pytest.raises(CinematicSkillAutoProduceError, match="washed-out"):
+        run()
+    assert previous.read_bytes() == b"earlier valid render"
+    assert not destination.exists()
+    assert sorted(p.name for p in tmp_path.glob("*.mp4")) == ["previous-valid.mp4", "silent.mp4"]
+
+
+def test_muxer_never_overwrites_an_existing_destination_even_when_qc_would_pass(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc())
+    destination.write_bytes(b"user's existing file")
+    with pytest.raises(CinematicSkillAutoProduceError, match="refusing to overwrite"):
+        run()
+    assert destination.read_bytes() == b"user's existing file"
+
+
+def test_muxer_publishes_when_washed_out_run_is_below_the_sustained_threshold(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_washed_out_duration_s=0.6, washed_out_spans=((3.4, 4.0),),
+    ))
+    run()
+    assert destination.read_bytes() == b"muxed"
+    assert not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_muxer_accepts_clean_qc_and_legacy_qc_objects_without_washed_out_fields(tmp_path, monkeypatch):
+    legacy = SimpleNamespace(max_black_duration_s=0.0, max_freeze_duration_s=0.0)
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, legacy)
+    run()
+    assert destination.read_bytes() == b"muxed"
+
+
+def test_black_gate_still_applies_alongside_the_new_washed_out_gate(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(max_black_duration_s=1.2))
+    with pytest.raises(CinematicSkillAutoProduceError, match="sustained black interval"):
+        run()
+    assert not destination.exists()

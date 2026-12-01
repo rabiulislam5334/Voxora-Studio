@@ -1375,34 +1375,177 @@ class ProceduralScene(Item):
     """Full-frame, narration-timed motion graphic used when no verified still exists.
 
     These are abstract explanatory visuals, not fabricated documentary photographs.
-    Each scene is positioned at its narration beat's world-space camera location.
+    Each scene is positioned at its narration beat's world-space camera location and
+    its opaque backdrop is larger than any camera view the builder can request
+    (zoom >= 0.70 plus pan, roll and handheld wobble), so the light board never
+    shows around it.
+
+    ``motif`` selects one of MOTIFS; when omitted it is derived from ``theme`` so
+    callers written before motifs existed render as before. ``accent`` picks one
+    of the coherent dark-navy accent palettes.
     """
     z = -5
+    HALF_W, HALF_H = 2700, 1500
+    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave")
+    _THEME_MOTIF = {
+        "map": "route", "timeline": "route", "evidence": "route",
+        "diagram": "network", "question_reveal": "network",
+    }
+    # Every palette shares the same navy backdrop so consecutive scenes stay
+    # visually continuous; only the accents change.
+    ACCENTS = (
+        dict(deep=(29, 76, 112), mid=(74, 139, 170), halo=(38, 113, 156), line=(105, 183, 206),
+             hi=(120, 195, 216), glint=(235, 215, 170), route=(94, 190, 198), node=(142, 218, 225),
+             glow=(54, 174, 210), mark=(230, 180, 92), warm=(232, 194, 104)),
+        dict(deep=(48, 52, 120), mid=(112, 120, 196), halo=(70, 78, 168), line=(140, 150, 224),
+             hi=(160, 168, 236), glint=(244, 196, 160), route=(138, 150, 230), node=(186, 192, 246),
+             glow=(96, 108, 214), mark=(240, 170, 120), warm=(244, 190, 140)),
+        dict(deep=(24, 94, 88), mid=(70, 160, 140), halo=(34, 128, 112), line=(100, 200, 170),
+             hi=(120, 214, 184), glint=(236, 220, 150), route=(104, 206, 160), node=(160, 236, 200),
+             glow=(52, 184, 150), mark=(236, 208, 120), warm=(236, 214, 130)),
+    )
 
     def __init__(self, theme="illustrative", subject="", t_in=0.0, t_out=None,
-                 seed=1, x=0.0, y=0.0):
+                 seed=1, x=0.0, y=0.0, motif=None, accent=0):
         super().__init__(t_in, t_out, None, False)
         self.theme = str(theme or "illustrative").casefold()
         self.subject = str(subject or "").strip()[:96]
         self.seed = int(seed) % 9973
         self.x, self.y = float(x), float(y)
-        self.box = skia.Rect.MakeLTRB(
-            self.x - 2100, self.y - 1250, self.x + 2100, self.y + 1250,
-        )
-        self.local_box = skia.Rect.MakeLTRB(-2100, -1250, 2100, 1250)
+        chosen = str(motif).casefold() if motif else self._THEME_MOTIF.get(self.theme, "orbit")
+        self.motif = chosen if chosen in self.MOTIFS else self._THEME_MOTIF.get(self.theme, "orbit")
+        self.pal = self.ACCENTS[int(accent) % len(self.ACCENTS)]
+        hw, hh = self.HALF_W, self.HALF_H
+        self.box = skia.Rect.MakeLTRB(self.x - hw, self.y - hh, self.x + hw, self.y + hh)
+        self.local_box = skia.Rect.MakeLTRB(-hw, -hh, hw, hh)
         rng = np.random.default_rng(self.seed)
         self.stars = [
-            (float(rng.uniform(-1900, 1900)), float(rng.uniform(-1100, 1100)),
+            (float(rng.uniform(-2500, 2500)), float(rng.uniform(-1400, 1400)),
              float(rng.uniform(2, 8)), float(rng.uniform(0, 6.28)))
-            for _ in range(105)
+            for _ in range(140)
         ]
         self.nodes = [
             (float(rng.uniform(-1250, 1250)), float(rng.uniform(-650, 650)))
             for _ in range(9)
         ]
+        self.bar_heights = [float(rng.uniform(260, 1050)) for _ in range(9)]
+        self.hot_bar = int(rng.integers(0, 9))
 
     def bounds(self, res):
         return self.box
+
+    def _draw_route(self, c, u, a):
+        pal = self.pal
+        # Abstract route/chronology motif; it is not a factual geographic map.
+        y0 = 180 * math.sin(u * 0.18)
+        path = skia.Path()
+        path.moveTo(-1650, y0 + 330)
+        path.cubicTo(-900, y0 - 520, 200, y0 + 560, 1500, y0 - 180)
+        c.drawPath(path, paint(pal["route"], 0.8 * a, stroke=10))
+        pm = skia.PathMeasure(path, False)
+        pos = pm.getPosTan(pm.getLength() * (0.18 + 0.72 * (0.5 + 0.5 * math.sin(u * 0.24))))
+        if pos:
+            c.drawCircle(pos[0].x(), pos[0].y(), 22, paint(pal["warm"], a, blur=18))
+            c.drawCircle(pos[0].x(), pos[0].y(), 10, paint((248, 230, 184), a))
+        for i, gx in enumerate((-1250, -420, 420, 1250)):
+            yy = y0 + (i % 2) * 220 - 80
+            c.drawCircle(gx, yy, 34, paint(pal["mark"], 0.9 * a, stroke=6))
+            c.drawCircle(gx, yy, 10, paint((250, 225, 170), a))
+
+    def _draw_network(self, c, u, a):
+        pal = self.pal
+        # Abstract system diagram with animated signal links.
+        for i, (gx, gy) in enumerate(self.nodes):
+            for j in range(i + 1, len(self.nodes)):
+                x2, y2 = self.nodes[j]
+                if math.hypot(x2 - gx, y2 - gy) < 900:
+                    c.drawLine(gx, gy, x2, y2, paint(pal["line"], 0.28 * a, stroke=5))
+        for i, (gx, gy) in enumerate(self.nodes):
+            radius = 18 + 7 * (0.5 + 0.5 * math.sin(u * 1.3 + i))
+            c.drawCircle(gx, gy, radius * 2.8, paint(pal["glow"], 0.18 * a, blur=24))
+            c.drawCircle(gx, gy, radius, paint(pal["node"], 0.9 * a))
+
+    def _draw_orbit(self, c, u, a):
+        pal = self.pal
+        # Atmospheric / space-like visual: star field, orbital paths and moving planet.
+        for gx, gy, radius, phase in self.stars:
+            twinkle = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(u * 1.4 + phase))
+            c.drawCircle(gx + math.sin(u * 0.07 + phase) * 22, gy, radius,
+                         paint((196, 220, 238), twinkle * a))
+        cx = 430 * math.sin(u * 0.12)
+        cy = 80 * math.cos(u * 0.09)
+        c.drawCircle(cx, cy, 510, paint(pal["halo"], 0.22 * a, blur=95))
+        c.drawCircle(cx, cy, 420, paint(pal["deep"], 0.96 * a))
+        c.drawCircle(cx - 115, cy - 115, 310, paint(pal["mid"], 0.42 * a))
+        c.drawCircle(cx, cy, 420, paint(pal["hi"], 0.75 * a, stroke=5))
+        for radius, phase in ((720, 0.0), (980, 1.2), (1260, 2.1)):
+            oval = skia.Path()
+            oval.addOval(skia.Rect.MakeLTRB(cx - radius, cy - radius * 0.34,
+                                             cx + radius, cy + radius * 0.34))
+            c.save()
+            c.rotate(-12, cx, cy)
+            c.drawPath(oval, paint(pal["line"], 0.48 * a, stroke=5))
+            c.restore()
+            px = cx + radius * math.cos(u * 0.18 + phase)
+            py = cy + radius * 0.34 * math.sin(u * 0.18 + phase)
+            c.drawCircle(px, py, 14, paint(pal["glint"], a, blur=18))
+            c.drawCircle(px, py, 7, paint((255, 240, 205), a))
+
+    def _draw_bars(self, c, u, a):
+        pal = self.pal
+        # Abstract growing-bar data motif; the heights carry no real data.
+        base_y, step = 520, 340
+        c.drawLine(-1700, base_y, 1700, base_y, paint(pal["line"], 0.55 * a, stroke=6))
+        tops = []
+        for i, height in enumerate(self.bar_heights):
+            grow = ease_out_cubic(clamp(u / 1.3 - i * 0.07))
+            breathe = 1 + 0.035 * math.sin(u * 1.1 + i)
+            h = height * grow * breathe
+            bx = -1360 + i * step
+            hot = i == self.hot_bar
+            body = pal["warm"] if hot else pal["mid"]
+            c.drawRect(skia.Rect.MakeLTRB(bx - 105, base_y - h, bx + 105, base_y),
+                       paint(body, (0.92 if hot else 0.62) * a))
+            c.drawRect(skia.Rect.MakeLTRB(bx - 105, base_y - h, bx + 105, base_y),
+                       paint(pal["hi"], 0.55 * a, stroke=4))
+            tops.append((bx, base_y - h))
+        for (x1, y1), (x2, y2) in zip(tops, tops[1:]):
+            c.drawLine(x1, y1 - 40, x2, y2 - 40, paint(pal["warm"], 0.5 * a, stroke=6))
+
+    def _draw_rings(self, c, u, a):
+        pal = self.pal
+        # Expanding pulse rings around a glowing core.
+        cx, cy = 260 * math.sin(u * 0.1 + self.seed), 40 * math.cos(u * 0.07)
+        for k in range(5):
+            frac = (u * 0.28 + k / 5.0) % 1.0
+            c.drawCircle(cx, cy, 120 + 1500 * frac,
+                         paint(pal["line"], 0.7 * (1 - frac) * a, stroke=8))
+        c.drawCircle(cx, cy, 190, paint(pal["glow"], 0.35 * a, blur=60))
+        c.drawCircle(cx, cy, 96, paint(pal["node"], 0.95 * a))
+        for i in range(3):
+            ang = u * (0.35 + 0.12 * i) + i * 2.1
+            rad = 520 + 260 * i
+            px, py = cx + rad * math.cos(ang), cy + rad * 0.62 * math.sin(ang)
+            c.drawCircle(px, py, 20, paint(pal["glint"], a, blur=14))
+            c.drawCircle(px, py, 9, paint((255, 240, 205), a))
+
+    def _draw_wave(self, c, u, a):
+        pal = self.pal
+        # Layered travelling waves with a moving cursor marker.
+        colours = (pal["line"], pal["route"], pal["warm"])
+        for layer in range(3):
+            path = skia.Path()
+            amp = 150 + 70 * layer
+            base = -260 + layer * 260
+            for step in range(0, 61):
+                gx = -2000 + step * (4000 / 60)
+                gy = base + amp * math.sin(gx / (330 + 90 * layer) + u * (0.8 + 0.3 * layer) + self.seed)
+                (path.moveTo if step == 0 else path.lineTo)(gx, gy)
+            c.drawPath(path, paint(colours[layer], (0.78 - 0.14 * layer) * a, stroke=9))
+        cur = -1500 + 3000 * (0.5 + 0.5 * math.sin(u * 0.2))
+        c.drawLine(cur, -700, cur, 700, paint(pal["hi"], 0.22 * a, stroke=4))
+        c.drawCircle(cur, -260 + 150 * math.sin(cur / 330 + u * 0.8 + self.seed), 26,
+                     paint(pal["glint"], a, blur=16))
 
     def draw(self, c, res, t):
         u = max(0.0, t - self.t_in)
@@ -1412,9 +1555,7 @@ class ProceduralScene(Item):
         c.save()
         try:
             c.translate(self.x, self.y)
-            dark = self.theme in {"environment", "character_action", "illustrative", "question_reveal"}
-            bg = (7, 13, 25) if dark else (12, 17, 25)
-            c.drawRect(self.local_box, paint(bg, 0.98 * a))
+            c.drawRect(self.local_box, paint((7, 13, 25), 0.98 * a))
             # Subtle moving light field; no text-card or paper panel.
             pulse = 0.5 + 0.5 * math.sin(u * 0.22 + self.seed)
             glow = skia.GradientShader.MakeRadial(
@@ -1426,68 +1567,20 @@ class ProceduralScene(Item):
             gp = skia.Paint(AntiAlias=True)
             gp.setShader(glow)
             c.drawRect(self.local_box, gp)
-            grid_color = (88, 139, 164) if self.theme in {"diagram", "map"} else (76, 105, 128)
-            for gx in range(-1800, 1801, 180):
-                c.drawLine(gx, -1100, gx, 1100, paint(grid_color, 0.10 * a, stroke=2))
-            for gy in range(-1080, 1081, 180):
-                c.drawLine(-1900, gy, 1900, gy, paint(grid_color, 0.10 * a, stroke=2))
-            if self.theme in {"map", "timeline", "evidence"}:
-                # Abstract route/chronology motif; it is not a factual geographic map.
-                y0 = 180 * math.sin(u * 0.18)
-                path = skia.Path()
-                path.moveTo(-1650, y0 + 330)
-                path.cubicTo(-900, y0 - 520, 200, y0 + 560, 1500, y0 - 180)
-                c.drawPath(path, paint((94, 190, 198), 0.8 * a, stroke=10))
-                pm = skia.PathMeasure(path, False)
-                pos = pm.getPosTan(pm.getLength() * (0.18 + 0.72 * (0.5 + 0.5 * math.sin(u * 0.24))))
-                if pos:
-                    c.drawCircle(pos[0].x(), pos[0].y(), 22, paint((232, 194, 104), a, blur=18))
-                    c.drawCircle(pos[0].x(), pos[0].y(), 10, paint((248, 230, 184), a))
-                for i, gx in enumerate((-1250, -420, 420, 1250)):
-                    yy = y0 + (i % 2) * 220 - 80
-                    c.drawCircle(gx, yy, 34, paint((230, 180, 92), 0.9 * a, stroke=6))
-                    c.drawCircle(gx, yy, 10, paint((250, 225, 170), a))
-            elif self.theme in {"diagram", "question_reveal"}:
-                # Abstract system diagram with animated signal links.
-                for i, (gx, gy) in enumerate(self.nodes):
-                    for j in range(i + 1, len(self.nodes)):
-                        x2, y2 = self.nodes[j]
-                        if math.hypot(x2 - gx, y2 - gy) < 900:
-                            c.drawLine(gx, gy, x2, y2, paint((76, 166, 194), 0.28 * a, stroke=5))
-                for i, (gx, gy) in enumerate(self.nodes):
-                    radius = 18 + 7 * (0.5 + 0.5 * math.sin(u * 1.3 + i))
-                    c.drawCircle(gx, gy, radius * 2.8, paint((54, 174, 210), 0.18 * a, blur=24))
-                    c.drawCircle(gx, gy, radius, paint((142, 218, 225), 0.9 * a))
-            else:
-                # Atmospheric / space-like visual: star field, orbital paths and moving planet.
-                for gx, gy, radius, phase in self.stars:
-                    twinkle = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(u * 1.4 + phase))
-                    c.drawCircle(gx + math.sin(u * 0.07 + phase) * 22, gy, radius,
-                                 paint((196, 220, 238), twinkle * a))
-                cx = 430 * math.sin(u * 0.12)
-                cy = 80 * math.cos(u * 0.09)
-                c.drawCircle(cx, cy, 510, paint((38, 113, 156), 0.22 * a, blur=95))
-                c.drawCircle(cx, cy, 420, paint((29, 76, 112), 0.96 * a))
-                c.drawCircle(cx - 115, cy - 115, 310, paint((74, 139, 170), 0.42 * a))
-                c.drawCircle(cx, cy, 420, paint((120, 195, 216), 0.75 * a, stroke=5))
-                for radius, phase in ((720, 0.0), (980, 1.2), (1260, 2.1)):
-                    oval = skia.Path()
-                    oval.addOval(skia.Rect.MakeLTRB(cx - radius, cy - radius * 0.34,
-                                                     cx + radius, cy + radius * 0.34))
-                    c.save()
-                    c.rotate(-12, cx, cy)
-                    c.drawPath(oval, paint((105, 183, 206), 0.48 * a, stroke=5))
-                    c.restore()
-                    px = cx + radius * math.cos(u * 0.18 + phase)
-                    py = cy + radius * 0.34 * math.sin(u * 0.18 + phase)
-                    c.drawCircle(px, py, 14, paint((235, 215, 170), a, blur=18))
-                    c.drawCircle(px, py, 7, paint((255, 240, 205), a))
+            grid_color = (88, 139, 164) if self.motif in {"network", "route"} else (76, 105, 128)
+            for gx in range(-2520, 2521, 180):
+                c.drawLine(gx, -self.HALF_H, gx, self.HALF_H, paint(grid_color, 0.10 * a, stroke=2))
+            for gy in range(-1440, 1441, 180):
+                c.drawLine(-self.HALF_W, gy, self.HALF_W, gy, paint(grid_color, 0.10 * a, stroke=2))
+            getattr(self, "_draw_" + self.motif)(c, u, a)
             # Never let an abstract fallback be mistaken for documentary evidence.
             draw_text(c, res, "ILLUSTRATIVE", -1660, 1030, 38, "mono",
                       (198, 216, 226), 0.58 * a, 0.02, "left")
             if self.subject:
-                draw_text(c, res, self.subject.upper(), -1660, 930, 54, "mono",
-                          (198, 216, 226), 0.72 * a, 0.02, "left")
+                text = self.subject.upper()
+                shown = int(len(text) * ease_out_cubic(ramp(t, self.t_in + 0.15, 0.9)))
+                draw_text(c, res, text, -1660, 930, 64, "mono",
+                          (198, 216, 226), 0.78 * a, 0.02, "left", reveal=shown)
         finally:
             c.restore()
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 
-from app.universal.cinematic_skill_builder import CinematicSkillShot
+from app.universal.cinematic_skill_builder import CinematicSkillShot, derive_scene_label
 from app.universal.production_director import DirectorIntent, DirectorPlan
 from app.universal.director_motion import build_director_shot_motion
 from app.universal.storyboard import NarrationSource
@@ -167,6 +167,11 @@ def build_cinematic_skill_handoff(
             camera_preset=_INTENT_CAMERA_PRESET[shot.intent],
             scene_motion=scene_motion,
             procedural_theme=shot.intent.value,
-            subject=shot.shot_type.replace("_", " "),
+            # Script-derived caption; the generic shot type is only a fallback
+            # for blank or non-Latin lines (the fallback font has no such glyphs).
+            subject=(
+                derive_scene_label(line.spoken_text)
+                or shot.shot_type.replace("_", " ")
+            ),
         ))
     return tuple(result)
