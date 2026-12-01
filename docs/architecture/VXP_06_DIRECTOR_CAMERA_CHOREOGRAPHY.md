@@ -21,3 +21,12 @@ Connect the existing deterministic Production Director intent to the existing Ci
 
 ## Validation
 Focused tests cover intent-to-preset mapping, deterministic zoom/focus values, and rejection of unknown presets. Windows + Ubuntu CI remains the merge gate. A real Skia render and target-PC visual review remain separate acceptance gates.
+
+
+## Layered 2.5D parallax foundation (PR candidate)
+
+- Adds `add_layered_parallax_tracks`, an adapter that augments an existing camera pan with per-element translations derived from explicit depth values.
+- Depth is normalized from 0 (background) to 1 (foreground). Every visible composition layer must have exactly one depth value; at least two distinct depths are required.
+- Reuses the existing `SceneComposition`, `SceneMotion`, and `MotionRasterRenderer` contracts. It does not introduce a second renderer or alter the supplied narration/audio timeline.
+- Inputs must already be independently separated image layers (typically transparent PNGs). Automatic photo segmentation, alpha-mask creation, depth estimation, and subject recognition are explicitly out of scope for this foundation.
+- This is a tested composition/motion adapter, not yet wired into the Auto Produce Film pipeline or desktop UI. CI and target-PC visual/performance acceptance remain pending.
