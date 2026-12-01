@@ -91,3 +91,12 @@ The Director's curated `visual_subject` hint is now used as a high-priority sign
 - Unresolved shots are omitted because no asset was used; the Director plan/shot list remains available in the production diagnostics. Local filesystem paths and narration/script text are not copied into the manifest.
 - The manifest is serialized deterministically, written to a temporary file, flushed and atomically published. Existing manifest files are never overwritten.
 - This is an attribution/provenance record, not a legal determination or factual verification. Users must still review source terms and documentary claims before publication.
+
+
+## Director still-image camera choreography (PR candidate)
+
+- The existing `build_director_shot_motion` adapter now produces an intent-specific establish → motivated middle move → settle path using three eased keyframes per camera track when the shot has at least three frames. Two-frame shots retain a safe start/end path.
+- The middle beat responds to the Director's explicit action cues: route/date cues motivate a horizontal pass; evidence-detail cues motivate a vertical pass; establishing/atmospheric cues motivate a diagonal reveal; push cues strengthen the focal move.
+- The handoff, existing `SceneMotion` contract, Film camera spline, source still, and supplied-narration timing remain unchanged. No new renderer, dependency, asset system, or network request is introduced.
+- This is controlled 2D camera movement over one still image. It is not depth-aware 2.5D parallax, generated video, pixel-level subject tracking, or character animation. Those capabilities remain separate first-class work.
+- CI and target-Windows-PC visual acceptance are pending for this candidate.

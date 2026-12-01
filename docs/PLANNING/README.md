@@ -367,6 +367,8 @@ This is the main automation milestone. It integrates existing engines; it must n
 
 **Generate Video acceptance:** with a matching script + supplied narration audio + profile, and optionally a Claude visual-direction package, one user action produces a playable final MP4. The narration track is preserved as the primary voice track; visuals, scene changes, motion, captions and optional sound design align to its actual timing. Without an external prompt package, Voxora creates the scene/shot prompts itself. No manual timeline editing or per-scene asset attachment is required. Missing providers/assets yield explicit profile-compatible fallback or actionable errors, never fake success.
 
+**Director still-image camera choreography (PR candidate):** The existing `SceneMotion` camera adapter now emits an intent-specific establish → motivated middle move → settle path for each Director shot, with the middle beat adjusted by explicit Director action cues (for example route tracing, chronology, evidence detail, or environment reveal). It reuses the existing camera spline and preserves measured narration timing. This is controlled 2D camera motion over a still, not depth-aware 2.5D parallax, generated video, or character animation; CI and target-PC visual acceptance remain pending.
+
 ### VXP-11 — Hybrid media, documentary, cartoon and specialized workflows (R-8/R-9/R-10)
 
 11.1 Hybrid stills, clips, graphics, overlays and optional 2.5D.  
