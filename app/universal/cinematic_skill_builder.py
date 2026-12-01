@@ -89,14 +89,21 @@ _ACCENT_COUNT = 3
 
 def select_procedural_motif(
     theme: str, text: str, index: int, previous: Optional[str] = None,
+    *, subject: Optional[str] = None,
 ) -> tuple[str, int]:
     """Deterministically pick (motif, accent) for one procedural scene.
 
-    Keyword hits in the spoken line rank the intent's candidate motifs; with no
-    hits a stable hash of the line rotates the choice. The result never equals
-    ``previous`` when the theme offers an alternative. This is cosmetic variety
-    inside the Director's intent, not semantic understanding.
+    An exact Director subject may select a dedicated illustrative motif
+    (for example, Voyager 1 -> spacecraft). Otherwise keyword hits in the spoken
+    line rank the intent's candidate motifs; with no hits a stable hash rotates
+    the choice. Generic choices avoid ``previous`` when possible. Subject routing
+    is a curated visual hint, not image recognition or factual verification.
     """
+    subject_text = (subject or "").casefold()
+    if any(re.search(r"(?<!\\w)" + re.escape(term) + r"(?!\\w)", subject_text)
+           for term in ("voyager 1", "voyager 2", "spacecraft", "space probe", "interstellar probe")):
+        digest = int(hashlib.sha256((text or "").casefold().encode("utf-8")).hexdigest()[:8], 16)
+        return "spacecraft", (digest + index) % _ACCENT_COUNT
     candidates = _THEME_MOTIFS.get(theme, _THEME_MOTIFS["illustrative"])
     lowered = (text or "").casefold()
     digest = int(hashlib.sha256(lowered.encode("utf-8")).hexdigest()[:8], 16)
@@ -681,6 +688,7 @@ class CinematicSkillFilmBuilder:
                     line_text = getattr(line, "spoken_text", "") or getattr(line, "caption", "") or ""
                     motif, accent = select_procedural_motif(
                         theme, line_text, index, previous_motif,
+                        subject=shot.subject,
                     )
                     previous_motif = motif
                     film.add(engine.ProceduralScene(
