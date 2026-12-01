@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import string
@@ -315,7 +316,7 @@ class CinematicSkillFilmBuilder:
     }
 
     @staticmethod
-    def _stage_image(narration_doc, image_path: str) -> tuple[str, float]:
+    def _stage_image(narration_doc, image_path: str, *, preserve_alpha: bool = False) -> tuple[str, float]:
         """Copy a verified local still into the temporary Film project context."""
         if not isinstance(image_path, str) or not image_path.strip():
             raise CinematicSkillFilmBuildError("image shots require a non-empty image_path")
@@ -359,7 +360,7 @@ class CinematicSkillFilmBuilder:
         except OSError as exc:
             raise CinematicSkillFilmBuildError(f"could not read visual asset: {exc}") from exc
         key = "voxora_" + digest.hexdigest()[:24]
-        target = photos_dir / f"{key}.jpg"
+        target = photos_dir / (f"{key}.png" if preserve_alpha else f"{key}.jpg")
 
         if target.is_symlink():
             raise CinematicSkillFilmBuildError("staged visual asset path must not be a symbolic link")
@@ -380,7 +381,9 @@ class CinematicSkillFilmBuilder:
                             "visual asset dimensions exceed the 40-megapixel staging limit"
                         )
                     image.load()
-                    if image.mode in ("RGBA", "LA", "P"):
+                    if preserve_alpha:
+                        prepared = image.convert("RGBA")
+                    elif image.mode in ("RGBA", "LA", "P"):
                         rgba = image.convert("RGBA")
                         prepared = Image.new("RGB", rgba.size, (235, 228, 214))
                         prepared.paste(rgba, mask=rgba.getchannel("A"))
@@ -388,11 +391,15 @@ class CinematicSkillFilmBuilder:
                     else:
                         prepared = image.convert("RGB")
                     prepared.thumbnail((2200, 2200), Image.Resampling.LANCZOS)
-                    fd, temp_name = tempfile.mkstemp(prefix=".voxora-image-", suffix=".jpg", dir=str(photos_dir))
+                    suffix = ".png" if preserve_alpha else ".jpg"
+                    fd, temp_name = tempfile.mkstemp(prefix=".voxora-image-", suffix=suffix, dir=str(photos_dir))
                     os.close(fd)
                     temporary = Path(temp_name)
                     try:
-                        prepared.save(temporary, format="JPEG", quality=93, optimize=False)
+                        if preserve_alpha:
+                            prepared.save(temporary, format="PNG", optimize=False)
+                        else:
+                            prepared.save(temporary, format="JPEG", quality=93, optimize=False)
                         width, height = prepared.size
                     finally:
                         prepared.close()
@@ -421,7 +428,7 @@ class CinematicSkillFilmBuilder:
             raise CinematicSkillFilmBuildError(f"prepared visual metadata is invalid: {exc}") from exc
         if not isinstance(metadata, dict):
             raise CinematicSkillFilmBuildError("prepared visual metadata must be an object")
-        metadata[key] = {"w": width, "h": height, "kind": "photo"}
+        metadata[key] = {"w": width, "h": height, "kind": "layer" if preserve_alpha else "photo"}
         fd, temp_meta_name = tempfile.mkstemp(prefix=".voxora-meta-", suffix=".json", dir=str(photos_dir))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
