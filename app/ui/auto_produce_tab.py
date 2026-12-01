@@ -117,7 +117,7 @@ class AutoProduceTab(ttk.Frame):
         ttk.Label(
             info,
             text="A local alignment runtime (Stable-ts) and the optional Cinematic Skill renderer are required. "
-                 "No paid API or network generation is enabled by this tab.",
+                 "No paid API or remote image-generation service is enabled by this tab.",
             style="Muted.TLabel", wraplength=880, justify="left",
         ).pack(anchor="w", pady=(8, 0))
         ttk.Checkbutton(
@@ -132,7 +132,7 @@ class AutoProduceTab(ttk.Frame):
         ).pack(anchor="w", pady=(6, 0))
         ttk.Label(
             info,
-            text="When enabled, only short visual-subject search terms are sent to Wikimedia Commons; "
+            text="When enabled, only short subject terms derived from the Director plan/narration are sent to Wikimedia Commons; "
                  "your full script and narration audio are not uploaded. Imported images retain source and licence details.",
             style="Muted.TLabel", wraplength=880, justify="left",
         ).pack(anchor="w", pady=(3, 0))
