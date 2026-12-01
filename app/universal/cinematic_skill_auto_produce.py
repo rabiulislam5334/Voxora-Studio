@@ -306,7 +306,9 @@ class CinematicSkillAutoProduceWorkflow:
             if not audio_path.is_file():
                 raise CinematicSkillAutoProduceError("supplied narration audio file does not exist")
             manifest_path = Path(destination).expanduser().resolve().with_suffix(".visual-sources.json")
-            if manifest_path.exists() or manifest_path.is_symlink():
+            if director_plan is not None and profile is not None and (
+                manifest_path.exists() or manifest_path.is_symlink()
+            ):
                 raise CinematicSkillAutoProduceError("refusing to overwrite an existing visual attribution manifest")
             if token is not None:
                 token.raise_if_cancelled()
