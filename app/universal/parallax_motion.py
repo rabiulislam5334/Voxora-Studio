@@ -65,6 +65,18 @@ def add_layered_parallax_tracks(
     if len(set(depths.values())) < 2:
         raise ParallaxMotionError("at least two distinct depth values are required")
 
+    existing_targets = {
+        (track.target_id, track.property_name)
+        for track in motion.tracks
+        if track.target_type == "element"
+    }
+    for element_id in visible:
+        for property_name in ("x", "y"):
+            if (element_id, property_name) in existing_targets:
+                raise ParallaxMotionError(
+                    f"layer {element_id!r} already has an element {property_name} motion track"
+                )
+
     camera_tracks = {
         track.property_name: track for track in motion.tracks
         if track.target_type == "camera" and track.property_name in {"pan_x", "pan_y"}
