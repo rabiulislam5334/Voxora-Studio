@@ -26,6 +26,7 @@ from app.universal.director_visual_acquisition import (
 from app.universal.narration_segmentation import segment_narration
 from app.universal.production_director import ProductionDirector
 from app.universal.profiles.models import ChannelProfile
+from app.universal.visual_assets import AssetProvenance, VisualAsset, VisualAssetCatalog
 
 
 class _Aligner:
@@ -442,7 +443,13 @@ def test_workflow_routes_unresolved_director_shots_to_procedural_fallback(tmp_pa
             profile_id=profile.profile_id,
             director_plan_approved=True,
             profile=profile,
-            asset_library=object(),
+            asset_library=SimpleNamespace(load_catalog=lambda: VisualAssetCatalog(
+                catalog_id="manifest-test",
+                assets=(VisualAsset(
+                    asset_id="asset-001", kind="image", location="assets/asset-001.png",
+                    provenance=AssetProvenance(source="user-upload"),
+                ),),
+            )),
         )
 
     received_shots = builder.calls[0][1]
