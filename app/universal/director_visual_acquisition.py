@@ -24,6 +24,7 @@ from app.universal.visual_generation_runtime import (
     VisualGenerationRuntime,
     VisualGenerationRuntimeError,
 )
+from app.universal.wikimedia_commons import WikimediaCommonsAcquirer, WikimediaCommonsError
 
 _STOP_WORDS = frozenset({
     "the", "and", "for", "with", "from", "that", "this", "into", "over",
@@ -184,6 +185,55 @@ def _rank_local_assets(
     return (asset, score), tuple(diagnostics)
 
 
+def _commons_result_matches_shot(result, shot: DirectorShot, narration_text: str) -> bool:
+    """Require visible title/description evidence before importing a Commons result."""
+    haystack = f"{result.title} {result.description}"
+    subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
+    if subject:
+        return bool(re.search(
+            r"(?<!\\w)" + re.escape(subject) + r"(?!\\w)",
+            haystack,
+            flags=re.IGNORECASE,
+        ))
+    return len(_tokens(narration_text).intersection(_tokens(haystack))) >= 2
+
+
+def _acquire_commons_still(
+    shot: DirectorShot,
+    narration_text: str,
+    *,
+    acquirer: WikimediaCommonsAcquirer,
+    library: VisualAssetLibrary,
+    profile: ChannelProfile,
+) -> Optional[VisualAsset]:
+    """Search by a narrow subject and import only a title/description-matched result."""
+    subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
+    tokens = [
+        token for token in re.findall(r"[a-z0-9]{3,}", narration_text.casefold())
+        if token not in _STOP_WORDS
+    ]
+    query = subject or " ".join(dict.fromkeys(tokens[:4]))
+    if not query:
+        return None
+    try:
+        candidates = acquirer.search(query, allow_network=True, limit=8)
+        for candidate in candidates:
+            if not _commons_result_matches_shot(candidate, shot, narration_text):
+                continue
+            asset = acquirer.import_result(candidate, library, allow_network=True)
+            if (
+                not library.verify_asset(asset)
+                or not _rights_eligible(asset)
+                or not _profile_eligible(asset, profile.profile_id)
+            ):
+                continue
+            library.resolve_asset_path(asset)
+            return asset
+    except (WikimediaCommonsError, AssetImportError):
+        return None
+    return None
+
+
 def resolve_director_plan_visuals(
     plan: DirectorPlan,
     *,
@@ -198,6 +248,8 @@ def resolve_director_plan_visuals(
     height: int = 512,
     allow_network: bool = False,
     allow_api_key: bool = False,
+    commons_acquirer: Optional[WikimediaCommonsAcquirer] = None,
+    allow_commons_acquisition: bool = False,
     progress=None,
 ) -> DirectorVisualResolution:
     """Resolve every approved Director shot to a verified asset or diagnostic.
@@ -242,6 +294,12 @@ def resolve_director_plan_visuals(
         raise ShotVisualAcquisitionError("provider_id requires an injected generation_runtime")
     if progress is not None and not callable(progress):
         raise ShotVisualAcquisitionError("progress must be callable or null")
+    if not isinstance(allow_commons_acquisition, bool):
+        raise ShotVisualAcquisitionError("allow_commons_acquisition must be a boolean")
+    if commons_acquirer is not None and not isinstance(commons_acquirer, WikimediaCommonsAcquirer):
+        raise ShotVisualAcquisitionError("commons_acquirer must be a WikimediaCommonsAcquirer or null")
+    if allow_commons_acquisition and commons_acquirer is None:
+        raise ShotVisualAcquisitionError("Commons acquisition requires an injected acquirer")
     for name, value in (("allow_network", allow_network), ("allow_api_key", allow_api_key)):
         if not isinstance(value, bool):
             raise ShotVisualAcquisitionError(f"{name} must be a boolean")
@@ -274,6 +332,27 @@ def resolve_director_plan_visuals(
                 diagnostic=("Selected the highest-scoring content-verified local asset." + (" Model/media rights review remains required." if asset.provenance and asset.provenance.source.startswith("generated:") else "")),
             ))
             continue
+
+        if allow_commons_acquisition and commons_acquirer is not None:
+            asset = _acquire_commons_still(
+                shot, narration_text, acquirer=commons_acquirer,
+                library=asset_library, profile=profile,
+            )
+            if asset is not None:
+                resolved.append(ShotVisualResolution(
+                    shot_id=shot.shot_id,
+                    scene_id=scene_id,
+                    status="selected",
+                    asset_id=asset.asset_id,
+                    asset_path=str(asset_library.resolve_asset_path(asset)),
+                    source="wikimedia-commons",
+                    match_score=20,
+                    diagnostic=(
+                        "Imported a subject-matched Wikimedia Commons still; verify its file page, "
+                        "attribution and factual context before publication."
+                    ),
+                ))
+                continue
 
         if generation_runtime is None or provider_id is None:
             detail = " ".join(match_diagnostics)
