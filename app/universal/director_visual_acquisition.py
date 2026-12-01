@@ -124,6 +124,20 @@ def _shot_scene_map(plan: DirectorPlan) -> dict[str, str]:
     return mapping
 
 
+def _asset_subject_match(asset: VisualAsset, subject: str) -> bool:
+    """Match a Director's exact script phrase against declared asset metadata."""
+    values: list[str] = list(asset.tags)
+    for metadata in (asset.metadata, asset.provenance.metadata if asset.provenance else {}):
+        for key in ("keywords", "subjects", "description", "subject", "prompt"):
+            value = metadata.get(key)
+            if isinstance(value, str):
+                values.append(value)
+            elif isinstance(value, (list, tuple)):
+                values.extend(item for item in value if isinstance(item, str))
+    pattern = r"(?<!\w)" + re.escape(subject) + r"(?!\w)"
+    return any(re.search(pattern, value, flags=re.IGNORECASE) for value in values)
+
+
 def _rank_local_assets(
     shot: DirectorShot,
     narration_text: str,
@@ -136,6 +150,7 @@ def _rank_local_assets(
     profile_style_tags = set(profile.visual_defaults.style_tags)
     ranked: list[tuple[int, str, VisualAsset]] = []
     diagnostics: list[str] = []
+    subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
     for asset in catalog.assets:
         if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
             continue
@@ -149,15 +164,18 @@ def _rank_local_assets(
             continue
         asset_terms = _metadata_terms(asset)
         overlap = prompt_terms.intersection(asset_terms)
+        subject_match = bool(subject and _asset_subject_match(asset, subject))
         intent_match = intent in asset.tags or asset.metadata.get("intent") == intent
         raw_style_tags = asset.metadata.get("style_tags", ())
         if isinstance(raw_style_tags, str):
             raw_style_tags = (raw_style_tags,)
         asset_style_tags = {tag for tag in raw_style_tags if isinstance(tag, str)} if isinstance(raw_style_tags, (list, tuple)) else set()
         style_match = bool(profile_style_tags.intersection(asset_style_tags))
-        if not overlap and not intent_match:
+        if not overlap and not intent_match and not subject_match:
             continue
-        score = len(overlap) * 2 + (4 if intent_match else 0) + (1 if style_match else 0)
+        # An exact subject from the narration outweighs generic keyword overlap;
+        # intent/style remain tie-breakers rather than replacing subject identity.
+        score = len(overlap) * 2 + (20 if subject_match else 0) + (4 if intent_match else 0) + (1 if style_match else 0)
         ranked.append((score, asset.asset_id, asset))
     if not ranked:
         return None, tuple(diagnostics)
@@ -283,6 +301,7 @@ def resolve_director_plan_visuals(
                 "shot_id": shot.shot_id,
                 "profile_id": profile.profile_id,
                 "intent": shot.intent.value,
+                "visual_subject": shot.visual_subject,
                 "timing": shot.timing.to_dict(),
                 "rights_review_required": True,
             },
