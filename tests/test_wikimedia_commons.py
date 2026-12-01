@@ -163,3 +163,35 @@ def test_rejects_non_commons_media_urls(url):
 
     with pytest.raises(WikimediaCommonsError):
         _validated_media_url(url)
+
+
+@pytest.mark.parametrize(
+    "license_name",
+    ["Public domain", "Public domain mark", "CC0 1.0", "CC BY 4.0", "CC BY-SA 3.0"],
+)
+def test_accepts_public_domain_and_attribution_licences(license_name):
+    from app.universal.wikimedia_commons import _allowed_license
+
+    assert _allowed_license(license_name)
+
+
+def test_import_rejects_forged_non_commons_file_page(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from app.universal.wikimedia_commons import CommonsImageResult
+
+    result = CommonsImageResult(
+        title="File:Voyager.png", description="", creator="Artist", credit="",
+        license_short_name="CC BY 4.0", license_url="https://creativecommons.org/licenses/by/4.0/",
+        usage_terms="CC BY 4.0", attribution="Artist",
+        file_page_url="https://commons.wikimedia.org.evil.example/wiki/File:Voyager.png",
+        download_url="https://upload.wikimedia.org/wikipedia/commons/a/a.png",
+        media_type="image/png", width=16, height=12, search_query="Voyager 1",
+    )
+    monkeypatch.setattr(
+        "app.universal.wikimedia_commons._read_url",
+        lambda url, *, timeout, max_bytes: _png_bytes(),
+    )
+    with pytest.raises(WikimediaCommonsError, match="file description page"):
+        WikimediaCommonsAcquirer().import_result(
+            result, VisualAssetLibrary(tmp_path / "library"), allow_network=True
+        )
