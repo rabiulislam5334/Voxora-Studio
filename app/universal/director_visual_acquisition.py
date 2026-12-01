@@ -8,8 +8,10 @@ not fetch stock media, apply Project bindings, or render scenes.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 from uuid import uuid4
 
@@ -40,6 +42,20 @@ class ShotVisualAcquisitionError(ValueError):
 
 
 @dataclass(frozen=True)
+class ShotVisualLayerResolution:
+    """One verified member of an explicitly authored visual-layer group."""
+
+    asset_id: str
+    asset_path: str
+    depth: float
+    x: float
+    y: float
+    width: float
+    height: float
+    layer_order: int
+
+
+@dataclass(frozen=True)
 class ShotVisualResolution:
     shot_id: str
     scene_id: str
@@ -50,6 +66,7 @@ class ShotVisualResolution:
     match_score: int = 0
     provider_id: Optional[str] = None
     diagnostic: str = ""
+    visual_layers: tuple[ShotVisualLayerResolution, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -153,6 +170,10 @@ def _rank_local_assets(
     diagnostics: list[str] = []
     subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
     for asset in catalog.assets:
+        # A layer member is meaningful only as part of its complete group. Never
+        # select one foreground/midground PNG as if it were a full-scene still.
+        if "visual_layer_group" in asset.metadata:
+            continue
         if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
             continue
         try:
@@ -183,6 +204,177 @@ def _rank_local_assets(
     ranked.sort(key=lambda item: (-item[0], item[1]))
     score, _, asset = ranked[0]
     return (asset, score), tuple(diagnostics)
+
+
+def _png_has_alpha(path: Path) -> bool:
+    """Check the PNG IHDR colour type without decoding or rewriting the image."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(26)
+    except OSError:
+        return False
+    return (
+        len(header) >= 26
+        and header[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+        and header[12:16] == b"IHDR"
+        and header[25] in {4, 6}
+    )
+
+
+def _layer_metadata(asset: VisualAsset):
+    value = asset.metadata.get("visual_layer_group")
+    if not isinstance(value, dict):
+        return None
+    group_id = value.get("group_id")
+    role = value.get("role")
+    depth = value.get("depth")
+    bounds = value.get("bounds")
+    order = value.get("layer_order")
+    if not isinstance(group_id, str) or not group_id.strip() or len(group_id) > 128:
+        return None
+    if role not in {"background", "midground", "foreground"}:
+        return None
+    if isinstance(depth, bool) or not isinstance(depth, (int, float)) or not math.isfinite(float(depth)) or not 0 <= depth <= 1:
+        return None
+    if not isinstance(bounds, dict) or set(bounds) != {"x", "y", "width", "height"}:
+        return None
+    values = {}
+    for key in ("x", "y", "width", "height"):
+        number = bounds.get(key)
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(float(number)):
+            return None
+        values[key] = float(number)
+    if (
+        values["width"] <= 0 or values["height"] <= 0
+        or values["x"] < 0 or values["y"] < 0
+        or values["x"] + values["width"] > 1
+        or values["y"] + values["height"] > 1
+    ):
+        return None
+    if isinstance(order, bool) or not isinstance(order, int):
+        return None
+    return {
+        "group_id": group_id, "role": role, "depth": float(depth),
+        "x": values["x"], "y": values["y"],
+        "width": values["width"], "height": values["height"],
+        "layer_order": order,
+    }
+
+
+def _rank_layer_groups(
+    shot: DirectorShot,
+    narration_text: str,
+    catalog: VisualAssetCatalog,
+    library: VisualAssetLibrary,
+    profile: ChannelProfile,
+) -> tuple[Optional[tuple[tuple[ShotVisualLayerResolution, ...], int, str]], tuple[str, ...]]:
+    """Discover only complete, verified, explicitly authored layer groups.
+
+    Asset metadata contract:
+      visual_layer_group = {
+        group_id, role, depth, layer_order,
+        bounds: {x, y, width, height}  # normalized canvas coordinates
+      }
+    Non-background members must be PNGs with an alpha-capable IHDR.
+    """
+    groups: dict[str, list[tuple[VisualAsset, dict]]] = {}
+    diagnostics: list[str] = []
+    for asset in catalog.assets:
+        if "visual_layer_group" not in asset.metadata:
+            continue
+        metadata = _layer_metadata(asset)
+        if metadata is None:
+            diagnostics.append(f"Asset {asset.asset_id} has invalid visual-layer metadata.")
+            continue
+        groups.setdefault(metadata["group_id"], []).append((asset, metadata))
+
+    prompt_terms = _tokens(narration_text)
+    intent = getattr(shot.intent, "value", str(shot.intent))
+    profile_style_tags = set(profile.visual_defaults.style_tags)
+    subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
+    ranked = []
+    for group_id, members in groups.items():
+        if len(members) < 2:
+            diagnostics.append(f"Layer group {group_id} has fewer than two members.")
+            continue
+        roles = [metadata["role"] for _asset, metadata in members]
+        depths = [metadata["depth"] for _asset, metadata in members]
+        orders = [metadata["layer_order"] for _asset, metadata in members]
+        if (
+            roles.count("background") != 1
+            or roles.count("foreground") < 1
+            or len(set(depths)) < 2
+            or len(set(orders)) != len(orders)
+        ):
+            diagnostics.append(f"Layer group {group_id} has incomplete roles, depths or layer order.")
+            continue
+        background_depth = next(
+            metadata["depth"] for _asset, metadata in members
+            if metadata["role"] == "background"
+        )
+        foreground_depths = [
+            metadata["depth"] for _asset, metadata in members
+            if metadata["role"] == "foreground"
+        ]
+        if background_depth >= min(foreground_depths):
+            diagnostics.append(f"Layer group {group_id} has inconsistent depth ordering.")
+            continue
+
+        resolved_members = []
+        group_terms: set[str] = set()
+        subject_match = False
+        valid = True
+        for asset, metadata in members:
+            if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
+                valid = False
+                break
+            if asset.media_type != "image/png" or not library.verify_asset(asset):
+                valid = False
+                break
+            try:
+                path = library.resolve_asset_path(asset)
+            except AssetImportError:
+                valid = False
+                break
+            if metadata["role"] != "background" and not _png_has_alpha(path):
+                valid = False
+                break
+            group_terms.update(_metadata_terms(asset))
+            subject_match = subject_match or bool(subject and _asset_subject_match(asset, subject))
+            resolved_members.append(ShotVisualLayerResolution(
+                asset_id=asset.asset_id,
+                asset_path=str(path),
+                depth=metadata["depth"],
+                x=metadata["x"], y=metadata["y"],
+                width=metadata["width"], height=metadata["height"],
+                layer_order=metadata["layer_order"],
+            ))
+        if not valid:
+            diagnostics.append(f"Layer group {group_id} contains an unverified, ineligible or non-alpha layer.")
+            continue
+        overlap = prompt_terms.intersection(group_terms)
+        intent_match = any(
+            intent in asset.tags or asset.metadata.get("intent") == intent
+            for asset, _metadata in members
+        )
+        style_match = any(
+            bool(profile_style_tags.intersection(
+                set(asset.metadata.get("style_tags", ()))
+                if isinstance(asset.metadata.get("style_tags", ()), (list, tuple))
+                else ({asset.metadata["style_tags"]} if isinstance(asset.metadata.get("style_tags"), str) else set())
+            ))
+            for asset, _metadata in members
+        )
+        if not overlap and not intent_match and not subject_match:
+            continue
+        score = len(overlap) * 2 + (20 if subject_match else 0) + (4 if intent_match else 0) + (1 if style_match else 0)
+        resolved_members.sort(key=lambda item: item.layer_order)
+        ranked.append((score, group_id, tuple(resolved_members)))
+    if not ranked:
+        return None, tuple(diagnostics)
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    score, group_id, layers = ranked[0]
+    return (layers, score, group_id), tuple(diagnostics)
 
 
 def _commons_result_matches_shot(result, shot: DirectorShot, narration_text: str) -> bool:
@@ -330,9 +522,32 @@ def resolve_director_plan_visuals(
             narration_source.text_for_unit(units_by_id[unit_id]).strip()
             for unit_id in shot.narration_unit_ids
         )
+        group_match, group_diagnostics = _rank_layer_groups(
+            shot, narration_text, catalog, asset_library, profile
+        )
         match, match_diagnostics = _rank_local_assets(
             shot, narration_text, catalog, asset_library, profile
         )
+        if group_match is not None and (
+            match is None or group_match[1] + 5 >= match[1]
+        ):
+            layers, score, group_id = group_match
+            first_layer = layers[0]
+            resolved.append(ShotVisualResolution(
+                shot_id=shot.shot_id,
+                scene_id=scene_id,
+                status="selected",
+                asset_id=first_layer.asset_id,
+                asset_path=first_layer.asset_path,
+                source="visual-layer-group",
+                match_score=score,
+                diagnostic=(
+                    f"Discovered verified layer group {group_id} with {len(layers)} "
+                    "independently authored PNG layers; no image segmentation was inferred."
+                ),
+                visual_layers=layers,
+            ))
+            continue
         if match is not None:
             asset, score = match
             resolved.append(ShotVisualResolution(
@@ -374,8 +589,9 @@ def resolve_director_plan_visuals(
                 shot_id=shot.shot_id,
                 scene_id=scene_id,
                 status="unresolved",
-                diagnostic=("No suitable verified local asset and no generation provider was selected. "
-                            "Use a profile-compatible procedural fallback or configure a provider. " + detail).strip(),
+                diagnostic=("No suitable verified still or complete visual-layer group and no generation provider was selected. "
+                            "Use a profile-compatible procedural fallback or configure a provider. "
+                            + " ".join(group_diagnostics) + " " + detail).strip(),
             ))
             continue
 
