@@ -654,7 +654,7 @@ class CinematicSkillAutoProduceWorkflow:
                 temporary_manifest = None
                 try:
                     with tempfile.NamedTemporaryFile(
-                        mode="w", encoding="utf-8", newline="\\n",
+                        mode="w", encoding="utf-8", newline="\n",
                         prefix=f".{manifest_path.stem}.", suffix=".tmp",
                         dir=str(manifest_path.parent), delete=False,
                     ) as stream:
