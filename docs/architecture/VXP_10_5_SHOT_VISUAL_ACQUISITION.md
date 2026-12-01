@@ -82,3 +82,12 @@ The Director's curated `visual_subject` hint is now used as a high-priority sign
 - Commons is consulted only after no suitable verified local asset exists. A result is imported only when its file title/description contains the exact Director subject phrase; shots without a subject require multiple narration-token matches.
 - Unmatched or unavailable Commons results preserve the existing local-generation/procedural fallback. Imported assets remain in the shared VisualAssetLibrary with licence and attribution provenance.
 - This is still-image acquisition, not video-footage acquisition or pixel-level factual verification. Documentary sources must be reviewed before publication; target-PC acceptance remains separate from CI.
+
+
+## Per-shot visual attribution manifest (current branch)
+
+- When an approved Director visual resolution is used, Auto Produce writes a sibling `<output>.visual-sources.json` file after the MP4 passes its existing render/mux validation.
+- The manifest records the plan/script fingerprint/profile and each selected/generated shot's asset ID, content hash, source, licence, attribution, source page, creator, credit, licence URL and available Commons usage metadata.
+- Unresolved shots are omitted because no asset was used; the Director plan/shot list remains available in the production diagnostics. Local filesystem paths and narration/script text are not copied into the manifest.
+- The manifest is serialized deterministically, written to a temporary file, flushed and atomically published. Existing manifest files are never overwritten.
+- This is an attribution/provenance record, not a legal determination or factual verification. Users must still review source terms and documentary claims before publication.
