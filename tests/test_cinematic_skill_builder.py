@@ -662,7 +662,7 @@ def test_layered_parallax_shot_builds_depth_motion_and_preserves_png_alpha(tmp_p
         Image.new("RGBA", (160, 90), color).save(source)
         layers.append(CinematicSkillVisualLayer(
             element_id=element_id, image_path=str(source), depth=depth,
-            layer_order=order,
+            x=0.1, y=0.1, width=0.8, height=0.8, layer_order=order,
         ))
 
     film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
@@ -694,9 +694,9 @@ def test_layered_parallax_shot_builds_depth_motion_and_preserves_png_alpha(tmp_p
         ).keyframes[-1].value
         for element_id in ("background", "midground", "foreground")
     }
-    assert positions["background"] == pytest.approx(0.0)
-    assert positions["midground"] == pytest.approx(0.02)
-    assert positions["foreground"] == pytest.approx(0.04)
+    assert positions["background"] == pytest.approx(0.1)
+    assert positions["midground"] == pytest.approx(0.12)
+    assert positions["foreground"] == pytest.approx(0.14)
 
 
 def test_layered_parallax_rejects_missing_camera_pan_and_flattened_input(tmp_path):
