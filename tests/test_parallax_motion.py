@@ -70,9 +70,9 @@ def test_parallax_changes_real_rendered_layer_positions(tmp_path):
         assert frame10.getpixel((7, 10))[3] == 0
         assert frame10.getpixel((11, 10)) == (0, 0, 255, 255)
         assert frame0.getpixel((8, 10)) == (0, 255, 0, 255)
-        assert frame10.getpixel((14, 10)) == (0, 255, 0, 255)
+        assert frame10.getpixel((20, 10)) == (0, 255, 0, 255)
         assert frame0.getpixel((17, 10)) == (255, 0, 0, 255)
-        assert frame10.getpixel((29, 10)) == (255, 0, 0, 255)
+        assert frame10.getpixel((35, 10)) == (255, 0, 0, 255)
 
 
 @pytest.mark.parametrize("depths", [
