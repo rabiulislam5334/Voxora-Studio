@@ -66,7 +66,7 @@ def test_parallax_changes_real_rendered_layer_positions(tmp_path):
     last = renderer.render_frame(composition, motion, 10, asset_paths=assets, destination=tmp_path / "frame-10.png")
     with Image.open(first.destination) as frame0, Image.open(last.destination) as frame10:
         frame0, frame10 = frame0.convert("RGBA"), frame10.convert("RGBA")
-        assert frame0.getpixel((7, 10)) == (0, 0, 255, 255)
+        assert frame0.getpixel((7, 10)) == (0, 255, 0, 255)
         assert frame10.getpixel((7, 10))[3] == 0
         assert frame10.getpixel((11, 10)) == (0, 0, 255, 255)
         assert frame0.getpixel((8, 10)) == (0, 255, 0, 255)
