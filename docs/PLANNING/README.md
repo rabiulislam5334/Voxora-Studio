@@ -684,3 +684,11 @@ The exact 18 Fontsource package versions and SHA-512 integrity pins from the imm
 
 
 **VXP-06 layered parallax foundation (PR candidate):** Adds a reusable adapter that maps explicit foreground/midground/background depth values onto the existing SceneMotion + MotionRasterRenderer pipeline. It produces relative layer motion over a shared camera pan and is covered by pixel-level frame-render tests. This requires pre-separated image layers (normally transparent PNGs); it does not automatically segment a single photo, estimate depth, or yet integrate with the Auto Produce Film workflow. CI and target-PC acceptance are pending.
+
+
+## VXP-06 / VXP-10 layered parallax integration status
+
+- PR #170 merged the reusable depth-aware parallax motion adapter.
+- Current integration candidate `feat/vxp10-auto-produce-layered-parallax` connects explicitly supplied transparent foreground/midground/background layers to the existing Cinematic Skill Film builder, preserving narration timing and reusing the Director camera pan.
+- The current per-shot VisualAsset resolver still returns one still per shot. Automatic discovery/import of a related layer group and user-facing layer-package input are not yet implemented; single flattened stills are not treated as depth-separated input.
+- CI and target-PC render acceptance are pending for the integration candidate.

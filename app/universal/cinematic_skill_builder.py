@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import string
@@ -17,7 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
+from app.universal.composition import CompositionCanvas, CompositionElement, SceneComposition, VisualTransform
 from app.universal.motion import SceneMotion, evaluate_scene_motion
+from app.universal.parallax_motion import ParallaxMotionError, add_layered_parallax_tracks
 
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
@@ -139,11 +142,12 @@ class _AnimatedFilmPrint:
     WORLD_WIDTH = 3200.0
     WORLD_HEIGHT = 1800.0
 
-    def __init__(self, item, motion, *, start_seconds, fps):
+    def __init__(self, item, motion, *, start_seconds, fps, target_id="visual"):
         self.item = item
         self.motion = motion
         self.start_seconds = float(start_seconds)
         self.fps = int(fps)
+        self.target_id = target_id
         self.z = item.z
         self.t_in = item.t_in
         self.t_out = item.t_out
@@ -199,6 +203,8 @@ class _AnimatedFilmPrint:
         x_position = y_position = None
         width_fraction = width / self.WORLD_WIDTH
         for value in evaluated.values:
+            if value.target_type != "element" or value.target_id != self.target_id:
+                continue
             prop = value.property_name
             if prop == "x":
                 x_position = value.value
@@ -240,6 +246,36 @@ class _AnimatedFilmPrint:
 
 
 @dataclass(frozen=True)
+class CinematicSkillVisualLayer:
+    """One independently supplied transparent layer for a 2.5D shot."""
+
+    element_id: str
+    image_path: str
+    depth: float
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 1.0
+    height: float = 1.0
+    layer_order: int = 0
+
+    def __post_init__(self):
+        if not isinstance(self.element_id, str) or not self.element_id.strip() or len(self.element_id) > 128:
+            raise CinematicSkillFilmBuildError("layer element_id must be a non-empty identifier")
+        if not isinstance(self.image_path, str) or not self.image_path.strip():
+            raise CinematicSkillFilmBuildError("layer image_path must be a non-empty local path")
+        for name in ("depth", "x", "y", "width", "height"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise CinematicSkillFilmBuildError(f"layer {name} must be a finite number")
+            if not 0.0 <= float(value) <= 1.0:
+                raise CinematicSkillFilmBuildError(f"layer {name} must be between 0 and 1")
+        if self.width <= 0 or self.height <= 0 or self.x + self.width > 1 or self.y + self.height > 1:
+            raise CinematicSkillFilmBuildError("layer bounds must form a positive rectangle inside the normalized canvas")
+        if isinstance(self.layer_order, bool) or not isinstance(self.layer_order, int):
+            raise CinematicSkillFilmBuildError("layer_order must be an integer")
+
+
+@dataclass(frozen=True)
 class CinematicSkillShot:
     """Optional visual direction for one narration line.
 
@@ -262,6 +298,7 @@ class CinematicSkillShot:
     scene_motion: Optional[SceneMotion] = None
     procedural_theme: Optional[str] = None
     subject: Optional[str] = None
+    visual_layers: tuple[CinematicSkillVisualLayer, ...] = ()
 
 
 class CinematicSkillFilmBuilder:
@@ -281,7 +318,7 @@ class CinematicSkillFilmBuilder:
     }
 
     @staticmethod
-    def _stage_image(narration_doc, image_path: str) -> tuple[str, float]:
+    def _stage_image(narration_doc, image_path: str, *, preserve_alpha: bool = False) -> tuple[str, float]:
         """Copy a verified local still into the temporary Film project context."""
         if not isinstance(image_path, str) or not image_path.strip():
             raise CinematicSkillFilmBuildError("image shots require a non-empty image_path")
@@ -325,7 +362,7 @@ class CinematicSkillFilmBuilder:
         except OSError as exc:
             raise CinematicSkillFilmBuildError(f"could not read visual asset: {exc}") from exc
         key = "voxora_" + digest.hexdigest()[:24]
-        target = photos_dir / f"{key}.jpg"
+        target = photos_dir / (f"{key}.png" if preserve_alpha else f"{key}.jpg")
 
         if target.is_symlink():
             raise CinematicSkillFilmBuildError("staged visual asset path must not be a symbolic link")
@@ -346,7 +383,9 @@ class CinematicSkillFilmBuilder:
                             "visual asset dimensions exceed the 40-megapixel staging limit"
                         )
                     image.load()
-                    if image.mode in ("RGBA", "LA", "P"):
+                    if preserve_alpha:
+                        prepared = image.convert("RGBA")
+                    elif image.mode in ("RGBA", "LA", "P"):
                         rgba = image.convert("RGBA")
                         prepared = Image.new("RGB", rgba.size, (235, 228, 214))
                         prepared.paste(rgba, mask=rgba.getchannel("A"))
@@ -354,11 +393,15 @@ class CinematicSkillFilmBuilder:
                     else:
                         prepared = image.convert("RGB")
                     prepared.thumbnail((2200, 2200), Image.Resampling.LANCZOS)
-                    fd, temp_name = tempfile.mkstemp(prefix=".voxora-image-", suffix=".jpg", dir=str(photos_dir))
+                    suffix = ".png" if preserve_alpha else ".jpg"
+                    fd, temp_name = tempfile.mkstemp(prefix=".voxora-image-", suffix=suffix, dir=str(photos_dir))
                     os.close(fd)
                     temporary = Path(temp_name)
                     try:
-                        prepared.save(temporary, format="JPEG", quality=93, optimize=False)
+                        if preserve_alpha:
+                            prepared.save(temporary, format="PNG", optimize=False)
+                        else:
+                            prepared.save(temporary, format="JPEG", quality=93, optimize=False)
                         width, height = prepared.size
                     finally:
                         prepared.close()
@@ -523,6 +566,10 @@ class CinematicSkillFilmBuilder:
                 "image", "map", "diagram", "timeline", "evidence",
                 "character_action", "motion",
             }
+            if shot.visual_layers and shot.image_path is not None:
+                raise CinematicSkillFilmBuildError("a shot cannot combine image_path and visual_layers")
+            if shot.visual_layers and shot.kind not in visual_kinds:
+                raise CinematicSkillFilmBuildError("visual_layers are only valid for visual shot kinds")
             if shot.image_path is not None and shot.kind not in visual_kinds:
                 raise CinematicSkillFilmBuildError(
                     "image_path is only valid for visual shot kinds"
@@ -627,7 +674,66 @@ class CinematicSkillFilmBuilder:
                     key(hold_time, *last_key[1:])
 
             if shot.kind in visual_kinds:
-                if shot.image_path:
+                if shot.visual_layers:
+                    layers = tuple(shot.visual_layers)
+                    if len(layers) < 2 or not all(isinstance(layer, CinematicSkillVisualLayer) for layer in layers):
+                        raise CinematicSkillFilmBuildError("layered parallax requires at least two validated visual layers")
+                    if len({layer.element_id for layer in layers}) != len(layers):
+                        raise CinematicSkillFilmBuildError("visual layer element IDs must be unique")
+                    if len({layer.depth for layer in layers}) < 2:
+                        raise CinematicSkillFilmBuildError("visual layers require at least two distinct depth values")
+                    if shot.scene_motion is None:
+                        raise CinematicSkillFilmBuildError("layered parallax requires Director camera motion")
+                    elements = tuple(
+                        CompositionElement(
+                            element_id=layer.element_id,
+                            asset_id="asset-" + layer.element_id,
+                            transform=VisualTransform(
+                                x=layer.x, y=layer.y, width=layer.width, height=layer.height,
+                            ),
+                            layer_order=layer.layer_order,
+                            fit_mode="stretch",
+                            metadata={"depth": layer.depth},
+                        )
+                        for layer in layers
+                    )
+                    composition = SceneComposition(
+                        composition_id="film-" + hashlib.sha256(
+                            (shot.director_shot_id or str(line.line_id)).encode("utf-8")
+                        ).hexdigest()[:16],
+                        scene_id=shot.scene_motion.scene_id,
+                        canvas=CompositionCanvas(3200, 1800),
+                        elements=elements,
+                    )
+                    try:
+                        parallax_motion = add_layered_parallax_tracks(
+                            composition, shot.scene_motion,
+                            depth_by_element={layer.element_id: layer.depth for layer in layers},
+                        )
+                    except ParallaxMotionError as exc:
+                        raise CinematicSkillFilmBuildError(
+                            f"layered parallax motion is invalid: {exc}"
+                        ) from exc
+                    for layer in sorted(layers, key=lambda item: item.layer_order):
+                        key, aspect = self._stage_image(
+                            narration_doc, layer.image_path, preserve_alpha=True,
+                        )
+                        expected_aspect = (layer.width * 3200.0) / (layer.height * 1800.0)
+                        if abs(aspect - expected_aspect) > max(0.015, expected_aspect * 0.02):
+                            raise CinematicSkillFilmBuildError(
+                                f"layer {layer.element_id!r} image aspect does not match its declared bounds"
+                            )
+                        print_item = engine.Print(
+                            key, x=x, y=y, w=3200.0 * layer.width,
+                            t_in=line.start_seconds, t_out=span_end,
+                            paper=False, pin=False, label=None, aspect=aspect,
+                        )
+                        film.add(_AnimatedFilmPrint(
+                            print_item, parallax_motion,
+                            start_seconds=line.start_seconds, fps=fps,
+                            target_id=layer.element_id,
+                        ))
+                elif shot.image_path:
                     key, aspect = self._stage_image(narration_doc, shot.image_path)
                     print_item = engine.Print(
                         key, x=x, y=y, w=2500,
