@@ -84,8 +84,21 @@ def _validated_media_url(value: Any) -> str:
     parsed = urlsplit(value)
     if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_HOSTS:
         raise WikimediaCommonsError("Refusing a non-Commons or non-HTTPS media URL")
-    if parsed.username or parsed.password or parsed.port not in (None, 443):
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise WikimediaCommonsError("Refusing an unsafe media URL") from exc
+    if parsed.username or parsed.password or port not in (None, 443):
         raise WikimediaCommonsError("Refusing an unsafe media URL")
+    return value
+
+
+def _validated_file_page_url(value: Any) -> str:
+    if not isinstance(value, str):
+        raise WikimediaCommonsError("Commons did not provide a file description page")
+    parsed = urlsplit(value)
+    if parsed.scheme != "https" or parsed.hostname != "commons.wikimedia.org":
+        raise WikimediaCommonsError("Refusing a non-Commons file description page")
     return value
 
 
@@ -132,7 +145,7 @@ class WikimediaCommonsAcquirer:
             "gsrnamespace": "6",
             "gsrlimit": str(limit),
             "prop": "imageinfo",
-            "iiprop": "url|size|extmetadata",
+            "iiprop": "url|size|dimensions|thumbmime|extmetadata",
             "iiurlwidth": "1600",
             "iiextmetadatafilter": (
                 "LicenseShortName|LicenseUrl|UsageTerms|Artist|Credit|Attribution|ImageDescription"
@@ -193,7 +206,9 @@ class WikimediaCommonsAcquirer:
             if not isinstance(title, str) or not title.startswith("File:"):
                 continue
             file_page_url = info.get("descriptionurl")
-            if not isinstance(file_page_url, str) or not file_page_url.startswith("https://commons.wikimedia.org/"):
+            try:
+                file_page_url = _validated_file_page_url(file_page_url)
+            except WikimediaCommonsError:
                 file_page_url = "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/")
             results.append(CommonsImageResult(
                 title=title,
@@ -231,8 +246,12 @@ class WikimediaCommonsAcquirer:
         if result.license_short_name.casefold().startswith("cc by") and not result.attribution:
             raise WikimediaCommonsError("CC BY media requires recorded attribution")
         download_url = _validated_media_url(result.download_url)
+        _validated_file_page_url(result.file_page_url)
         if result.media_type not in _SUPPORTED_MIME_EXTENSIONS:
             raise WikimediaCommonsError("Unsupported Commons image media type")
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
+               for value in (result.width, result.height)):
+            raise WikimediaCommonsError("Commons image dimensions must be positive integers")
 
         try:
             payload = _read_url(download_url, timeout=self.timeout, max_bytes=_MAX_IMAGE_BYTES)
