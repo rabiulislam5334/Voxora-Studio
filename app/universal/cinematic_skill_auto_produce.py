@@ -444,6 +444,7 @@ class CinematicSkillAutoProduceWorkflow:
                             allow_api_key=allow_api_key,
                             commons_acquirer=commons_acquirer,
                             allow_commons_acquisition=allow_commons_acquisition,
+                            cancel=token,
                             progress=(
                                 (lambda event: progress(
                                     0.12 + 0.18 * max(
