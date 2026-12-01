@@ -183,7 +183,7 @@ def _extract_visual_subject(text: str) -> Optional[str]:
     """
     matches = []
     for phrase in _SUBJECT_PHRASES:
-        match = re.search(r"(?<!\\w)" + re.escape(phrase) + r"(?!\\w)", text, re.IGNORECASE)
+        match = re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.IGNORECASE)
         if match:
             matches.append((match.start(), -len(phrase), match.group(0)))
     return min(matches)[2] if matches else None
