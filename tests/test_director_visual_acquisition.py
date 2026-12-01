@@ -205,3 +205,32 @@ def test_generation_runtime_must_share_the_same_asset_library(tmp_path):
             plan, script=script, narration_source=narration_source, profile=profile, asset_library=library,
             generation_runtime=runtime, provider_id="fake-local", approved=True,
         )
+
+
+def test_exact_script_subject_outweighs_generic_keyword_overlap(tmp_path):
+    script = "Why did Voyager 1 travel beyond the solar system?"
+    narration_source = segment_narration(script, source_id="voyager-ranking", total_duration_ms=5000)
+    profile = _profile()
+    plan = ProductionDirector().create_plan(narration_source, profile)
+    assert plan.shots[0].visual_subject == "Voyager 1"
+
+    library = VisualAssetLibrary(tmp_path / "library")
+    generic = _import_asset(
+        library, tmp_path, asset_id="generic-space",
+        tags=("solar", "system", "question_reveal"),
+        provenance=AssetProvenance(source="user-upload"),
+    )
+    exact = _import_asset(
+        library, tmp_path, asset_id="voyager-one",
+        tags=("Voyager 1",),
+        provenance=AssetProvenance(source="user-upload"),
+    )
+
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True,
+    )
+
+    assert result.shots[0].status == "selected"
+    assert result.shots[0].asset_id == exact.asset_id
+    assert result.shots[0].asset_id != generic.asset_id
