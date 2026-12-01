@@ -672,3 +672,6 @@ The exact 18 Fontsource package versions and SHA-512 integrity pins from the imm
 
 
 **Subject-driven procedural visual fallback (active PR):** The exact Director `visual_subject` is now preserved through the Auto Produce handoff. Voyager/space-probe subjects select a dedicated animated illustrative probe schematic in the no-verified-still fallback, rather than a generic abstract motif. This is a narrow fallback treatment; it remains labelled ILLUSTRATIVE and is not archival evidence, photo recognition, or complete VXP-10.
+
+
+**Opt-in Commons still-image acquisition foundation (IN PROGRESS; current PR):** Adds a consent-gated Wikimedia Commons file search/import helper that filters conservative reusable licence labels and preserves source/creator/credit/licence metadata in the existing Visual Asset Library. Network access is disabled unless explicitly enabled by the caller; no script or narration is uploaded. This is not yet connected to Auto Produce—the UI consent control and Director resolver integration remain required before automatic use. It does not acquire video footage or verify factual image content.
