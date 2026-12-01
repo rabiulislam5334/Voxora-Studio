@@ -18,20 +18,10 @@ def build_visual_attribution_manifest(
     if not isinstance(catalog, VisualAssetCatalog):
         raise TypeError("catalog must be a VisualAssetCatalog")
     assets = {asset.asset_id: asset for asset in catalog.assets}
-    shots = []
-    for shot in resolution.shots:
-        if shot.status not in {"selected", "generated"}:
-            continue
-        if not shot.asset_id:
-            raise ValueError(f"resolved shot {shot.shot_id} has no asset ID")
-        asset = assets.get(shot.asset_id)
-        if asset is None:
-            raise ValueError(f"resolved asset {shot.asset_id} is missing from the asset catalog")
+    def asset_record(asset):
         provenance = asset.provenance
         metadata = dict(provenance.metadata) if provenance else {}
-        shots.append({
-            "shot_id": shot.shot_id,
-            "scene_id": shot.scene_id,
+        return {
             "asset_id": asset.asset_id,
             "asset_sha256": asset.content_sha256,
             "media_type": asset.media_type,
@@ -48,7 +38,41 @@ def build_visual_attribution_manifest(
             "file_title": metadata.get("file_title"),
             "description": metadata.get("description"),
             "original_media_url": metadata.get("original_media_url"),
-        })
+        }
+
+    shots = []
+    for shot in resolution.shots:
+        if shot.status not in {"selected", "generated"}:
+            continue
+        if not shot.asset_id:
+            raise ValueError(f"resolved shot {shot.shot_id} has no asset ID")
+        asset = assets.get(shot.asset_id)
+        if asset is None:
+            raise ValueError(f"resolved asset {shot.asset_id} is missing from the asset catalog")
+        record = {
+            "shot_id": shot.shot_id,
+            "scene_id": shot.scene_id,
+            **asset_record(asset),
+        }
+        if shot.visual_layers:
+            layer_records = []
+            for layer in shot.visual_layers:
+                layer_asset = assets.get(layer.asset_id)
+                if layer_asset is None:
+                    raise ValueError(
+                        f"resolved layer asset {layer.asset_id} is missing from the asset catalog"
+                    )
+                layer_records.append({
+                    **asset_record(layer_asset),
+                    "depth": layer.depth,
+                    "bounds": {
+                        "x": layer.x, "y": layer.y,
+                        "width": layer.width, "height": layer.height,
+                    },
+                    "layer_order": layer.layer_order,
+                })
+            record["visual_layers"] = layer_records
+        shots.append(record)
     return {
         "schema_version": 1,
         "plan_id": resolution.plan_id,
