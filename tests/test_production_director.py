@@ -135,3 +135,33 @@ def test_director_only_routes_explicit_walking_verbs_to_walk_cycle():
     opened = segment_narration("The explorer opened the heavy door.", source_id="non-walk-action")
     opened_plan = ProductionDirector().create_plan(opened, profile())
     assert opened_plan.shots[0].intent is not DirectorIntent.CHARACTER_ACTION
+
+
+
+def test_director_extracts_exact_script_subject_for_visual_prompt():
+    source = segment_narration(
+        "Voyager 1 carried a message beyond the solar system.",
+        source_id="voyager-subject",
+    )
+    shot = ProductionDirector().create_plan(source, profile()).shots[0]
+
+    assert shot.visual_subject == "Voyager 1"
+    assert "Primary visual subject (exact phrase from narration): Voyager 1." in shot.visual_prompt
+    assert shot.to_dict()["visual_subject"] == "Voyager 1"
+
+
+def test_director_prefers_specific_subject_phrase_and_does_not_invent_one():
+    deep_ocean = segment_narration(
+        "Strange creatures survive in the deep ocean.",
+        source_id="deep-ocean-subject",
+    )
+    ocean_shot = ProductionDirector().create_plan(deep_ocean, profile()).shots[0]
+    assert ocean_shot.visual_subject == "deep ocean"
+
+    unknown = segment_narration(
+        "An unfamiliar signal crossed the silent distance.",
+        source_id="unknown-subject",
+    )
+    unknown_shot = ProductionDirector().create_plan(unknown, profile()).shots[0]
+    assert unknown_shot.visual_subject is None
+    assert "Primary visual subject" not in unknown_shot.visual_prompt

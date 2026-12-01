@@ -71,8 +71,10 @@ class DirectorShot:
     confidence: float
     rationale: Tuple[str, ...]
     tags: Tuple[str, ...] = ()
+    visual_subject: Optional[str] = None
 
     def to_dict(self) -> dict:
+        visual_subject = self.visual_subject or _extract_visual_subject(self.visual_prompt)
         return {
             "shot_id": self.shot_id,
             "narration_unit_ids": list(self.narration_unit_ids),
@@ -85,6 +87,7 @@ class DirectorShot:
             "confidence": self.confidence,
             "rationale": list(self.rationale),
             "tags": list(self.tags),
+            **({"visual_subject": visual_subject} if visual_subject else {}),
         }
 
 
@@ -153,6 +156,38 @@ _RULES = (
     (DirectorIntent.CHARACTER_ACTION, "character_action", ("walk", "walked", "walking", "strolled", "followed", "approached"), ("walk_cycle", "alternating limb motion", "motivated camera move")),
     (DirectorIntent.ENVIRONMENT, "environment", ("forest", "desert", "mountain", "ocean", "sky", "room", "street", "island", "planet", "cave", "village", "city", "storm", "shore", "valley"), ("establishing view", "atmospheric movement", "depth/parallax")),
 )
+
+
+
+# Curated, exact phrase hints are deliberately conservative: the selected
+# subject is copied from the narration, never synthesized or fact-inferred.
+# Longer phrases win so "deep ocean" is not reduced to the generic "ocean".
+_SUBJECT_PHRASES = tuple(sorted((
+    "voyager 1", "voyager 2", "flight 19", "area 51", "apollo 11",
+    "amazon rainforest", "amazon river", "deep ocean", "deep sea",
+    "black hole", "solar system", "milky way", "great barrier reef",
+    "titanic", "anglerfish", "giant squid", "blue whale", "humpback whale",
+    "coral reef", "spacecraft", "satellite", "submarine", "aircraft carrier",
+    "pyramids", "ancient egypt", "stonehenge", "silk road", "berlin wall",
+    "world war", "moon landing", "mars rover", "james webb", "internet",
+    "artificial intelligence", "human brain", "dna", "volcano", "earthquake",
+    "hurricane", "tornado", "rainforest", "desert", "ocean", "planet",
+    "galaxy", "asteroid", "comet", "whale", "shark", "dinosaur",
+), key=lambda phrase: (-len(phrase), phrase)))
+
+
+def _extract_visual_subject(text: str) -> Optional[str]:
+    """Return the first curated subject phrase exactly as spoken in this unit.
+
+    Earlier narration subjects take precedence; at the same position, longer
+    phrases win so "deep ocean" is not reduced to "ocean".
+    """
+    matches = []
+    for phrase in _SUBJECT_PHRASES:
+        match = re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.IGNORECASE)
+        if match:
+            matches.append((match.start(), -len(phrase), match.group(0)))
+    return min(matches)[2] if matches else None
 
 
 def _matches(text: str, term: str) -> int:
@@ -244,10 +279,13 @@ class ProductionDirector:
             unit = unit_by_id[beat.narration_unit_ids[0]]
             narration_text = source.text_for_unit(unit).strip()
             intent, shot_type, confidence, rationale, cues = _classify(narration_text)
+            visual_subject = _extract_visual_subject(narration_text)
             prompt_parts = [
                 f"{shot_type.replace('_', ' ')} visual for: {narration_text}",
                 f"Visual language: {style_family}.",
             ]
+            if visual_subject:
+                prompt_parts.append(f"Primary visual subject (exact phrase from narration): {visual_subject}.")
             if style_tags:
                 prompt_parts.append("Style tags: " + ", ".join(style_tags) + ".")
             if policy:
@@ -264,6 +302,7 @@ class ProductionDirector:
                 confidence=confidence,
                 rationale=rationale,
                 tags=tuple(dict.fromkeys((intent.value, _scene_family(intent)) + style_tags)),
+                visual_subject=visual_subject,
             ))
 
         # Group adjacent shots by narrative family, paragraph boundary, and a
