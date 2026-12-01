@@ -29,7 +29,7 @@ def _shot(intent=DirectorIntent.ENVIRONMENT):
         source_id="director-motion",
         total_duration_ms=5000,
     )
-    return ProductionDirector().create_plan(source, profile).shots[0]
+    return replace(ProductionDirector().create_plan(source, profile).shots[0], intent=intent)
 
 
 @pytest.mark.parametrize("intent", list(DirectorIntent))
