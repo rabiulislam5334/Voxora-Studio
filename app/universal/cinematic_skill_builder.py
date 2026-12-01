@@ -203,6 +203,8 @@ class _AnimatedFilmPrint:
         x_position = y_position = None
         width_fraction = width / self.WORLD_WIDTH
         for value in evaluated.values:
+            if value.target_type != "element" or value.target_id != self.target_id:
+                continue
             prop = value.property_name
             if prop == "x":
                 x_position = value.value
