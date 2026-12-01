@@ -178,7 +178,7 @@ _SUBJECT_PHRASES = tuple(sorted((
 def _extract_visual_subject(text: str) -> Optional[str]:
     """Return the longest curated subject phrase exactly as spoken in this unit."""
     for phrase in _SUBJECT_PHRASES:
-        match = re.search(r"(?<!\\w)" + re.escape(phrase) + r"(?!\\w)", text, re.IGNORECASE)
+        match = re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.IGNORECASE)
         if match:
             return match.group(0)
     return None
