@@ -25,13 +25,13 @@ def _png_bytes(width: int = 16, height: int = 12) -> bytes:
 
 
 def _api_response():
-    def metadata(license_name, *, artist="Example creator", description="Voyager 1 spacecraft"):
+    def metadata(license_name, *, artist="Example creator", credit="Example archive", description="Voyager 1 spacecraft"):
         return {
             "LicenseShortName": {"value": license_name},
             "LicenseUrl": {"value": "https://creativecommons.org/licenses/by/4.0/"},
             "UsageTerms": {"value": license_name},
             "Artist": {"value": artist},
-            "Credit": {"value": "Example archive"},
+            "Credit": {"value": credit},
             "ImageDescription": {"value": description},
         }
 
@@ -66,7 +66,7 @@ def _api_response():
                         "thumbmime": "image/jpeg",
                         "width": 1200,
                         "height": 800,
-                        "extmetadata": metadata("CC BY-SA 4.0", artist=""),
+                        "extmetadata": metadata("CC BY-SA 4.0", artist="", credit=""),
                     }],
                 },
             }
