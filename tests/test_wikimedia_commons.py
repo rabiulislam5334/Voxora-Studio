@@ -176,7 +176,6 @@ def test_accepts_public_domain_and_attribution_licences(license_name):
 
 
 def test_import_rejects_forged_non_commons_file_page(tmp_path, monkeypatch):
-    from dataclasses import replace
     from app.universal.wikimedia_commons import CommonsImageResult
 
     result = CommonsImageResult(
