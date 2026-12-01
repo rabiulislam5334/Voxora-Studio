@@ -165,6 +165,15 @@ def test_director_intent_bounds_the_motif_even_when_keywords_disagree():
     motif, _accent = select_procedural_motif("diagram", "the planet orbits the sun", 0, None)
     assert motif in {"network", "bars", "rings"}
 
+@pytest.mark.parametrize("subject", ["Voyager 1", "Voyager 2", "NASA's Voyager 1 spacecraft"])
+def test_exact_spacecraft_subject_selects_dedicated_illustrative_motif(subject):
+    motif, accent = select_procedural_motif(
+        "illustrative", "The spacecraft travels beyond the heliosphere.",
+        2, "orbit", subject=subject,
+    )
+    assert motif == "spacecraft"
+    assert 0 <= accent < 3
+
 
 def test_previous_motif_is_avoided_even_when_keywords_prefer_it():
     text = "The planet orbits the Sun"
