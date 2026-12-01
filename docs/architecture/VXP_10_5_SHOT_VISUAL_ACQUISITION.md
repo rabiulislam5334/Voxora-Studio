@@ -100,3 +100,39 @@ The Director's curated `visual_subject` hint is now used as a high-priority sign
 - The handoff, existing `SceneMotion` contract, Film camera spline, source still, and supplied-narration timing remain unchanged. No new renderer, dependency, asset system, or network request is introduced.
 - This is controlled 2D camera movement over one still image. It is not depth-aware 2.5D parallax, generated video, pixel-level subject tracking, or character animation. Those capabilities remain separate first-class work.
 - CI and target-Windows-PC visual acceptance are pending for this candidate.
+
+
+## Automatic pre-authored layer-group discovery (active follow-up)
+
+The existing per-shot resolver now checks the same VisualAssetCatalog for a complete, explicitly authored layer group before selecting a standalone still. No second registry is introduced.
+
+### Asset metadata contract
+
+Each member declares this object in `VisualAsset.metadata`:
+
+```json
+{
+  "visual_layer_group": {
+    "group_id": "voyager-1-shot-01",
+    "role": "background",
+    "depth": 0.0,
+    "layer_order": 0,
+    "bounds": {
+      "x": 0.05,
+      "y": 0.05,
+      "width": 0.9,
+      "height": 0.9
+    }
+  }
+}
+```
+
+- `role` is `background`, `midground` or `foreground`.
+- `depth` is normalized from 0 (background) to 1 (foreground).
+- `bounds` are normalized to the 3200×1800 Film composition canvas.
+- A complete group contains exactly one background, at least one foreground, unique non-negative layer orders, and at least two distinct depths. Background depth must be behind foreground depth.
+- Every member must be rights/provenance eligible, allowed for the active profile, content-hash verified and safely resolvable. Every member is PNG; non-background members must have an alpha-capable PNG IHDR.
+- Groups are ranked deterministically using the existing Director subject, narration keyword, intent and profile-style signals. The selected group is passed as typed `CinematicSkillVisualLayer` values to the Film builder.
+- The manifest records source, licence and attribution for every member and does not expose local file paths.
+
+This is discovery of existing pre-separated artwork, not automatic segmentation, depth estimation, alpha-mask creation or pixel-level subject verification. Invalid/incomplete groups are excluded as a unit; the existing standalone still and procedural fallback paths remain unchanged. Target-PC Skia rendering and performance remain NOT VERIFIED.

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.universal.director_visual_acquisition import DirectorVisualResolution, ShotVisualResolution
+from app.universal.director_visual_acquisition import DirectorVisualResolution, ShotVisualLayerResolution, ShotVisualResolution
 from app.universal.visual_assets import AssetProvenance, VisualAsset, VisualAssetCatalog
 from app.universal.visual_attribution_manifest import (
     build_visual_attribution_manifest,
@@ -73,6 +73,46 @@ def test_manifest_preserves_commons_attribution_and_omits_local_paths():
     assert shot["license_url"] == "https://creativecommons.org/licenses/by-sa/4.0/"
     assert shot["creator"] == "NASA"
     assert "private/local/path.png" not in json.dumps(manifest)
+
+
+def test_manifest_records_every_discovered_visual_layer_source():
+    background = VisualAsset(
+        asset_id="layer-background", kind="image", location="assets/background.png",
+        content_sha256="c" * 64, media_type="image/png", width=1920, height=1080,
+        provenance=AssetProvenance(source="user-upload", attribution="Background artist"),
+    )
+    foreground = VisualAsset(
+        asset_id="layer-foreground", kind="image", location="assets/foreground.png",
+        content_sha256="d" * 64, media_type="image/png", width=1920, height=1080,
+        provenance=AssetProvenance(source="user-upload", attribution="Foreground artist"),
+    )
+    resolution = DirectorVisualResolution(
+        plan_id="layered-plan", source_fingerprint="e" * 64, profile_id="quasivanta",
+        shots=(ShotVisualResolution(
+            shot_id="shot-layered", scene_id="scene-layered", status="selected",
+            asset_id=background.asset_id, asset_path="private/background.png",
+            source="visual-layer-group",
+            visual_layers=(
+                ShotVisualLayerResolution(background.asset_id, "private/background.png", 0.0, 0.0, 0.0, 1.0, 1.0, 0),
+                ShotVisualLayerResolution(foreground.asset_id, "private/foreground.png", 1.0, 0.1, 0.1, 0.8, 0.8, 1),
+            ),
+        ),),
+    )
+    catalog = VisualAssetCatalog(
+        catalog_id="layered-catalog", assets=(background, foreground),
+    )
+
+    manifest = build_visual_attribution_manifest(resolution, catalog)
+
+    layers = manifest["shots"][0]["visual_layers"]
+    assert [item["asset_id"] for item in layers] == [
+        "layer-background", "layer-foreground",
+    ]
+    assert [item["depth"] for item in layers] == [0.0, 1.0]
+    assert [item["attribution"] for item in layers] == [
+        "Background artist", "Foreground artist",
+    ]
+    assert "private/foreground.png" not in json.dumps(manifest)
 
 
 def test_manifest_serialization_is_deterministic_and_valid_json():

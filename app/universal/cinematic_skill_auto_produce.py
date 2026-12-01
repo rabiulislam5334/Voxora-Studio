@@ -25,7 +25,7 @@ from app.universal.cinematic_skill_adapter import (
     CinematicSkillRenderResult,
 )
 from app.universal.cinematic_skill_alignment import StableTsNarrationAligner
-from app.universal.cinematic_skill_builder import CinematicSkillFilmBuilder
+from app.universal.cinematic_skill_builder import CinematicSkillFilmBuilder, CinematicSkillVisualLayer
 from app.universal.director_auto_produce_handoff import (
     DirectorHandoffError,
     build_cinematic_skill_handoff,
@@ -48,7 +48,7 @@ from app.workers.cancel import CancelToken
 
 
 def _attach_resolved_visual(shot, resolution):
-    """Attach an acquired still without erasing the Director's semantic shot kind."""
+    """Attach one verified still or a complete discovered layer group."""
     if resolution.status not in {"selected", "generated"}:
         raise CinematicSkillAutoProduceError(
             f"cannot attach a visual for resolution status {resolution.status!r}"
@@ -59,6 +59,25 @@ def _attach_resolved_visual(shot, resolution):
         )
     # Keep kinds such as evidence intact so the Film builder can apply their
     # dedicated native treatment (e.g. paper exhibit + FilmFrame overlay).
+    if resolution.visual_layers:
+        if len(resolution.visual_layers) < 2:
+            raise CinematicSkillAutoProduceError(
+                "a discovered visual-layer group must contain at least two layers"
+            )
+        layers = tuple(
+            CinematicSkillVisualLayer(
+                element_id=f"asset-{item.asset_id}",
+                image_path=item.asset_path,
+                depth=item.depth,
+                x=item.x,
+                y=item.y,
+                width=item.width,
+                height=item.height,
+                layer_order=item.layer_order,
+            )
+            for item in resolution.visual_layers
+        )
+        return replace(shot, image_path=None, visual_layers=layers)
     return replace(shot, image_path=resolution.asset_path)
 
 

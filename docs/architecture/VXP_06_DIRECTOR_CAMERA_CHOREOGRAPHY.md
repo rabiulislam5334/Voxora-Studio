@@ -32,11 +32,20 @@ Focused tests cover intent-to-preset mapping, deterministic zoom/focus values, a
 - This is a tested composition/motion adapter, not yet wired into the Auto Produce Film pipeline or desktop UI. CI and target-PC visual/performance acceptance remain pending.
 
 
-## Film-builder parallax integration (PR candidate)
+## Film-builder parallax integration (PR #171 merged; CI VERIFIED)
 
 - Adds a typed `CinematicSkillVisualLayer` input to the existing `CinematicSkillShot` contract.
-- The existing Film builder now stages each supplied layer as PNG with alpha preserved, orders layers deterministically, builds a shared `SceneComposition`, and applies the existing `add_layered_parallax_tracks` adapter to the Director's camera pan.
+- The existing Film builder stages each supplied layer as PNG with alpha preserved, orders layers deterministically, builds a shared `SceneComposition`, and applies the existing `add_layered_parallax_tracks` adapter to the Director's camera pan.
 - Each Film `Print` layer receives only its own element motion tracks; the existing Film camera spline continues to supply the shared camera movement and narration timestamps remain unchanged.
 - Layer geometry is normalized and bounded; IDs must be unique, depth values must include at least two distinct levels, source images must match their declared aspect/bounds, and the parallax adapter rejects missing camera pan or conflicting tracks.
-- This is the Film-rendering integration seam. The current still-image resolver still returns one asset per shot and does not yet discover or package layer groups from the VisualAssetCatalog; automatic layer-group acquisition/authoring and desktop UI exposure remain follow-up work. A flattened single image is never misrepresented as separated depth layers.
-- Target-PC Skia rendering and memory/performance acceptance remain separate from CI.
+- The Auto Produce integration accepts a complete typed layer group while preserving the Director shot's semantic kind and existing single-image behavior.
+
+## Automatic VisualAssetCatalog layer-group discovery (active follow-up; CI pending)
+
+- The existing resolver recognizes an explicit `metadata.visual_layer_group` object on asset records: `group_id`, `role` (background/midground/foreground), `depth`, `layer_order`, and normalized `bounds` (`x`, `y`, `width`, `height`).
+- A group is eligible only when it contains exactly one background, at least one foreground, unique layer orders, at least two depths, background depth behind foreground, and every member is profile-eligible, provenance-eligible, content-hash verified and safely resolvable.
+- Every member must be PNG. Non-background members must have an alpha-capable PNG IHDR. The group is selected as a unit; incomplete or invalid members are never used as a flattened still.
+- The resolver ranks a complete group against the best eligible standalone still using existing deterministic subject/intent/style signals. It does not infer pixel content or invent missing layers.
+- Auto Produce converts the discovered records into `CinematicSkillVisualLayer` values. The visual-source manifest records provenance/licensing for every layer and continues to omit local paths.
+- No segmentation, depth estimation, alpha-mask generation, generation provider, new registry, dependency or network request is added. If no group qualifies, existing single-still and procedural fallbacks remain unchanged.
+- Target-PC Skia render, visual quality and memory/performance acceptance remain separate from CI.

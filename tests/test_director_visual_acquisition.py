@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import struct
 from dataclasses import replace
 from pathlib import Path
@@ -88,6 +89,83 @@ class _FakeProvider:
         path.write_bytes(_png_bytes(64, 64))
         progress(1, 1, "fixture generated")
         return (path,)
+
+
+def _import_layer_group(library, tmp_path, *, group_id="voyager-scene", incomplete=False):
+    members = (
+        ("layer-background", "background", 0.0, 0, (0.05, 0.05, 0.90, 0.90)),
+        ("layer-midground", "midground", 0.5, 1, (0.10, 0.10, 0.80, 0.80)),
+        ("layer-foreground", "foreground", 1.0, 2, (0.15, 0.15, 0.70, 0.70)),
+    )
+    if incomplete:
+        members = members[:1]
+    imported = []
+    for asset_id, role, depth, order, bounds in members:
+        asset = _import_asset(
+            library, tmp_path, asset_id=asset_id, tags=("Voyager 1", "spacecraft"),
+            provenance=AssetProvenance(source="user-upload"),
+        )
+        imported.append((asset, role, depth, order, bounds))
+    payload = json.loads(library.catalog_path.read_text(encoding="utf-8"))
+    by_id = {asset_id: (role, depth, order, bounds) for asset_id, role, depth, order, bounds in members}
+    for item in payload["assets"]:
+        if item["asset_id"] not in by_id:
+            continue
+        role, depth, order, bounds = by_id[item["asset_id"]]
+        x, y, width, height = bounds
+        item["metadata"] = {
+            "keywords": "Voyager 1 spacecraft",
+            "visual_layer_group": {
+                "group_id": group_id,
+                "role": role,
+                "depth": depth,
+                "layer_order": order,
+                "bounds": {"x": x, "y": y, "width": width, "height": height},
+            },
+        }
+    library.catalog_path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True), encoding="utf-8",
+    )
+    return tuple(asset for asset, *_rest in imported)
+
+
+def test_discovers_complete_verified_layer_group_for_director_shot(tmp_path):
+    script = "Why did Voyager 1 travel beyond the solar system?"
+    narration_source = segment_narration(script, source_id="voyager-layer-group", total_duration_ms=5000)
+    profile = _profile()
+    plan = ProductionDirector().create_plan(narration_source, profile)
+    library = VisualAssetLibrary(tmp_path / "library")
+    assets = _import_layer_group(library, tmp_path)
+
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True,
+    )
+
+    shot = result.shots[0]
+    assert shot.status == "selected"
+    assert shot.source == "visual-layer-group"
+    assert len(shot.visual_layers) == 3
+    assert {layer.asset_id for layer in shot.visual_layers} == {asset.asset_id for asset in assets}
+    assert [layer.layer_order for layer in shot.visual_layers] == [0, 1, 2]
+    assert [layer.depth for layer in shot.visual_layers] == [0.0, 0.5, 1.0]
+
+
+def test_incomplete_layer_group_is_not_selected_as_a_flat_still(tmp_path):
+    script = "Why did Voyager 1 travel beyond the solar system?"
+    narration_source = segment_narration(script, source_id="voyager-incomplete-group", total_duration_ms=5000)
+    profile = _profile()
+    plan = ProductionDirector().create_plan(narration_source, profile)
+    library = VisualAssetLibrary(tmp_path / "library")
+    _import_layer_group(library, tmp_path, incomplete=True)
+
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True,
+    )
+
+    assert result.shots[0].status == "unresolved"
+    assert result.shots[0].visual_layers == ()
 
 
 def test_selects_best_verified_local_asset_before_generation(tmp_path):

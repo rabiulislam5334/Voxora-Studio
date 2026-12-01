@@ -21,6 +21,7 @@ from app.universal.cinematic_skill_timing import (
 )
 from app.universal.director_visual_acquisition import (
     DirectorVisualResolution,
+    ShotVisualLayerResolution,
     ShotVisualResolution,
 )
 from app.universal.narration_segmentation import segment_narration
@@ -491,6 +492,28 @@ def test_visual_resolution_preserves_evidence_scene_kind():
     assert resolved.kind == "evidence"
     assert resolved.image_path == "C:/assets/evidence.png"
     assert resolved.director_shot_id == "shot-0001"
+
+
+def test_visual_resolution_attaches_discovered_layers_to_film_shot():
+    shot = CinematicSkillShot(
+        line_id=1, kind="image", director_shot_id="shot-0001",
+    )
+    layers = (
+        ShotVisualLayerResolution("background", "C:/assets/bg.png", 0.0, 0.0, 0.0, 1.0, 1.0, 0),
+        ShotVisualLayerResolution("foreground", "C:/assets/fg.png", 1.0, 0.1, 0.1, 0.8, 0.8, 1),
+    )
+    resolution = ShotVisualResolution(
+        shot_id="shot-0001", scene_id="scene-0001", status="selected",
+        asset_id="background", asset_path="C:/assets/bg.png",
+        source="visual-layer-group", visual_layers=layers,
+    )
+
+    resolved = _attach_resolved_visual(shot, resolution)
+
+    assert resolved.image_path is None
+    assert len(resolved.visual_layers) == 2
+    assert resolved.visual_layers[0].element_id == "asset-background"
+    assert resolved.visual_layers[1].depth == 1.0
 
 
 def test_visual_resolution_rejects_selected_asset_without_path():
