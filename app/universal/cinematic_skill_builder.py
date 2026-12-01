@@ -564,6 +564,10 @@ class CinematicSkillFilmBuilder:
                 "image", "map", "diagram", "timeline", "evidence",
                 "character_action", "motion",
             }
+            if shot.visual_layers and shot.image_path is not None:
+                raise CinematicSkillFilmBuildError("a shot cannot combine image_path and visual_layers")
+            if shot.visual_layers and shot.kind not in visual_kinds:
+                raise CinematicSkillFilmBuildError("visual_layers are only valid for visual shot kinds")
             if shot.image_path is not None and shot.kind not in visual_kinds:
                 raise CinematicSkillFilmBuildError(
                     "image_path is only valid for visual shot kinds"
@@ -668,7 +672,66 @@ class CinematicSkillFilmBuilder:
                     key(hold_time, *last_key[1:])
 
             if shot.kind in visual_kinds:
-                if shot.image_path:
+                if shot.visual_layers:
+                    layers = tuple(shot.visual_layers)
+                    if len(layers) < 2 or not all(isinstance(layer, CinematicSkillVisualLayer) for layer in layers):
+                        raise CinematicSkillFilmBuildError("layered parallax requires at least two validated visual layers")
+                    if len({layer.element_id for layer in layers}) != len(layers):
+                        raise CinematicSkillFilmBuildError("visual layer element IDs must be unique")
+                    if len({layer.depth for layer in layers}) < 2:
+                        raise CinematicSkillFilmBuildError("visual layers require at least two distinct depth values")
+                    if shot.scene_motion is None:
+                        raise CinematicSkillFilmBuildError("layered parallax requires Director camera motion")
+                    elements = tuple(
+                        CompositionElement(
+                            element_id=layer.element_id,
+                            asset_id="asset-" + layer.element_id,
+                            transform=VisualTransform(
+                                x=layer.x, y=layer.y, width=layer.width, height=layer.height,
+                            ),
+                            layer_order=layer.layer_order,
+                            fit_mode="stretch",
+                            metadata={"depth": layer.depth},
+                        )
+                        for layer in layers
+                    )
+                    composition = SceneComposition(
+                        composition_id="film-" + hashlib.sha256(
+                            (shot.director_shot_id or str(line.line_id)).encode("utf-8")
+                        ).hexdigest()[:16],
+                        scene_id=shot.scene_motion.scene_id,
+                        canvas=CompositionCanvas(3200, 1800),
+                        elements=elements,
+                    )
+                    try:
+                        parallax_motion = add_layered_parallax_tracks(
+                            composition, shot.scene_motion,
+                            depth_by_element={layer.element_id: layer.depth for layer in layers},
+                        )
+                    except ParallaxMotionError as exc:
+                        raise CinematicSkillFilmBuildError(
+                            f"layered parallax motion is invalid: {exc}"
+                        ) from exc
+                    for layer in sorted(layers, key=lambda item: item.layer_order):
+                        key, aspect = self._stage_image(
+                            narration_doc, layer.image_path, preserve_alpha=True,
+                        )
+                        expected_aspect = (layer.width * 3200.0) / (layer.height * 1800.0)
+                        if abs(aspect - expected_aspect) > max(0.015, expected_aspect * 0.02):
+                            raise CinematicSkillFilmBuildError(
+                                f"layer {layer.element_id!r} image aspect does not match its declared bounds"
+                            )
+                        print_item = engine.Print(
+                            key, x=x, y=y, w=3200.0 * layer.width,
+                            t_in=line.start_seconds, t_out=span_end,
+                            paper=False, pin=False, label=None, aspect=aspect,
+                        )
+                        film.add(_AnimatedFilmPrint(
+                            print_item, parallax_motion,
+                            start_seconds=line.start_seconds, fps=fps,
+                            target_id=layer.element_id,
+                        ))
+                elif shot.image_path:
                     key, aspect = self._stage_image(narration_doc, shot.image_path)
                     print_item = engine.Print(
                         key, x=x, y=y, w=2500,
