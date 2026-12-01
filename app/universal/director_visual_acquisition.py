@@ -135,7 +135,7 @@ def _asset_subject_match(asset: VisualAsset, subject: str) -> bool:
                 values.append(value)
             elif isinstance(value, (list, tuple)):
                 values.extend(item for item in value if isinstance(item, str))
-    pattern = r"(?<!\w)" + re.escape(subject) + r"(?!\w)"
+            r"(?<!\w)" + re.escape(subject) + r"(?!\w)",
     return any(re.search(pattern, value, flags=re.IGNORECASE) for value in values)
 
 
