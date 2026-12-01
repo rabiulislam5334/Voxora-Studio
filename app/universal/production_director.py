@@ -86,7 +86,7 @@ class DirectorShot:
             "confidence": self.confidence,
             "rationale": list(self.rationale),
             "tags": list(self.tags),
-            "visual_subject": self.visual_subject,
+            **({"visual_subject": self.visual_subject} if self.visual_subject else {}),
         }
 
 
@@ -176,12 +176,17 @@ _SUBJECT_PHRASES = tuple(sorted((
 
 
 def _extract_visual_subject(text: str) -> Optional[str]:
-    """Return the longest curated subject phrase exactly as spoken in this unit."""
+    """Return the first curated subject phrase exactly as spoken in this unit.
+
+    Earlier narration subjects take precedence; at the same position, longer
+    phrases win so "deep ocean" is not reduced to "ocean".
+    """
+    matches = []
     for phrase in _SUBJECT_PHRASES:
-        match = re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.IGNORECASE)
+        match = re.search(r"(?<!\\w)" + re.escape(phrase) + r"(?!\\w)", text, re.IGNORECASE)
         if match:
-            return match.group(0)
-    return None
+            matches.append((match.start(), -len(phrase), match.group(0)))
+    return min(matches)[2] if matches else None
 
 
 def _matches(text: str, term: str) -> int:
