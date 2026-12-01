@@ -61,3 +61,8 @@ This does not complete all of VXP-10.5 or VXP-10. The coordinator is now consume
 - `CinematicSkillFilmBuilder` stages each image into the temporary project workspace, bounds the staged raster to 2200 px per side and 100 MiB input, writes local photo metadata, and emits the existing Cinematic Skill `Print` item. It does not modify the source asset or persist Project bindings.
 - The Director handoff now expands a Director shot across each of its narration units, preserving the shot ID for exact visual-result mapping.
 - This is a still-image rendering slice only. It does not complete stock footage, semantic/factual verification, animation, 2.5D, 3D, 4D/time-based 3D, Hybrid, full Auto Produce UI, or target-PC acceptance.
+
+
+## Exact script-subject ranking follow-up (PR #164 candidate)
+
+The Director's curated `visual_subject` hint is now used as a high-priority signal during local asset ranking. A verified, rights-eligible asset whose declared tags or subject/keyword/description/prompt metadata contains the exact phrase receives a deterministic subject-match bonus above generic narration-token overlap. The same exact subject is included in the optional generation request metadata for provider-side traceability. This remains metadata matching, not image-content recognition or factual verification; documentary claims still require source review.
