@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Callable, Optional, Sequence
 
 from app.audio.ffmpeg_tool import FFmpegTool
-from app.audio.visual_qc import inspect_visual_anomalies
+from app.audio.visual_qc import MAX_WASHED_OUT_SECONDS, inspect_visual_anomalies
 from app.core.exceptions import MediaError
 from app.universal.cinematic_skill_adapter import (
     CinematicSkillRenderCoordinator,
@@ -193,6 +193,19 @@ class SuppliedNarrationMuxer:
                 raise CinematicSkillAutoProduceError(
                     "final MP4 contains a sustained black interval "
                     f"({visual_qc.max_black_duration_s:.2f}s)"
+                )
+            # Blank / washed-out board frames are a production failure: the Film left
+            # part of the timeline without a visual. This runs on the temporary file,
+            # so on rejection the finally-block removes it and any previous valid
+            # destination is left untouched (os.replace below is never reached).
+            washed_s = getattr(visual_qc, "max_washed_out_duration_s", 0.0)
+            if washed_s > MAX_WASHED_OUT_SECONDS:
+                spans = getattr(visual_qc, "washed_out_spans", ())
+                where = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in spans[:4])
+                raise CinematicSkillAutoProduceError(
+                    "final MP4 contains sustained blank or washed-out frames "
+                    f"(longest {washed_s:.2f}s{'; at ' + where if where else ''}); "
+                    "part of the timeline has no scene visual"
                 )
             # Freeze detection is advisory: intentional still illustrations can
             # legitimately produce long unchanged intervals in a cinematic edit.

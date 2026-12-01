@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import string
 import tempfile
 import textwrap
 from dataclasses import dataclass
@@ -19,6 +20,101 @@ from app.universal.motion import SceneMotion, evaluate_scene_motion
 
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
+
+# World-space distance between consecutive scenes. Procedural scene backdrops
+# are 5400 units wide and the widest permitted camera view is ~2750 units from
+# its centre, so scenes 6000 apart can never bleed into each other's frame.
+SCENE_SPACING = 6000.0
+
+_LABEL_STOPWORDS = frozenset({
+    "the", "a", "an", "and", "but", "so", "then", "this", "that", "these", "those",
+    "it", "its", "in", "on", "at", "of", "to", "for", "with", "as", "is", "are",
+    "was", "were", "there", "here",
+})
+_LABEL_PUNCTUATION = string.punctuation + "\u201c\u201d\u2018\u2019\u2014\u2013\u2026\u0964\u0965"
+
+
+def derive_scene_label(text: str, *, max_words: int = 6, max_chars: int = 38) -> str:
+    """Short on-screen excerpt taken from the spoken line itself.
+
+    Returns "" for blank or non-Latin text: the fallback's mono font has no
+    Bengali/Arabic glyphs, so an empty label is safer than tofu boxes. The
+    excerpt is the line's opening words, not a semantic summary.
+    """
+    if not isinstance(text, str):
+        return ""
+    if any(ch.isalpha() and ord(ch) > 0x24F for ch in text):
+        return ""
+    words = [w.strip(_LABEL_PUNCTUATION) for w in text.split()]
+    words = [w for w in words if w]
+    while len(words) > 1 and words[0].casefold() in _LABEL_STOPWORDS:
+        words.pop(0)
+    picked: list[str] = []
+    for word in words[:max_words]:
+        candidate = " ".join(picked + [word])
+        if len(candidate) > max_chars:
+            break
+        picked.append(word)
+    return " ".join(picked).upper()
+
+
+# Candidate motifs per Director/theme intent, in preference order. The intent
+# bounds the choice; script keywords only reorder within it.
+_THEME_MOTIFS = {
+    "illustrative": ("orbit", "rings", "wave", "bars", "network", "route"),
+    "environment": ("orbit", "wave", "rings"),
+    "question_reveal": ("rings", "network", "wave"),
+    "character_action": ("wave", "rings", "orbit"),
+    "diagram": ("network", "bars", "rings"),
+    "map": ("route", "orbit", "wave"),
+    "timeline": ("route", "bars", "wave"),
+    "evidence": ("network", "route", "bars"),
+}
+_MOTIF_KEYWORDS = {
+    "bars": ("percent", "%", "million", "billion", "thousand", "rate", "growth", "increase",
+             "decrease", "average", "total", "number", "data", "statistic", "compare"),
+    "orbit": ("orbit", "planet", "space", "star", "sun", "moon", "gravity", "solar",
+              "galaxy", "universe", "earth", "sky", "cosmic"),
+    "route": ("travel", "journey", "route", "path", "map", "distance", "miles", "kilometer",
+              "across", "reached", "voyage", "migrat", "year", "century", "history"),
+    "network": ("network", "connect", "system", "signal", "link", "structure", "cell",
+                "atom", "chain", "relationship", "evidence", "document"),
+    "wave": ("wave", "sound", "voice", "light", "frequency", "energy", "pulse", "vibrat",
+             "speed", "wind", "ocean", "flow"),
+    "rings": ("expand", "spread", "radiat", "ripple", "impact", "explo", "cycle", "circle",
+              "core", "center", "centre", "why", "how", "what"),
+}
+_ACCENT_COUNT = 3
+
+
+def select_procedural_motif(
+    theme: str, text: str, index: int, previous: Optional[str] = None,
+) -> tuple[str, int]:
+    """Deterministically pick (motif, accent) for one procedural scene.
+
+    Keyword hits in the spoken line rank the intent's candidate motifs; with no
+    hits a stable hash of the line rotates the choice. The result never equals
+    ``previous`` when the theme offers an alternative. This is cosmetic variety
+    inside the Director's intent, not semantic understanding.
+    """
+    candidates = _THEME_MOTIFS.get(theme, _THEME_MOTIFS["illustrative"])
+    lowered = (text or "").casefold()
+    digest = int(hashlib.sha256(lowered.encode("utf-8")).hexdigest()[:8], 16)
+    scored = []
+    for position, motif in enumerate(candidates):
+        hits = sum(1 for word in _MOTIF_KEYWORDS[motif] if word in lowered)
+        if motif == "bars" and any(ch.isdigit() for ch in lowered):
+            hits += 2
+        scored.append((-hits, position, motif))
+    scored.sort()
+    if scored[0][0] == 0:  # no script signal: rotate deterministically
+        rotation = (digest + index) % len(candidates)
+        ordered = list(candidates[rotation:] + candidates[:rotation])
+    else:
+        ordered = [motif for _hits, _pos, motif in scored]
+    motif = next((m for m in ordered if m != previous), ordered[0])
+    return motif, (digest + index) % _ACCENT_COUNT
+
 
 class _AnimatedFilmPrint:
     """Apply one shot's normalized element tracks to its single Film visual.
@@ -378,13 +474,32 @@ class CinematicSkillFilmBuilder:
         film.auto_cues = True
         film.auto_whoosh = True
 
+        previous_motif: Optional[str] = None
         for index, line in enumerate(lines):
+            # A scene owns the timeline from its own start until the next line
+            # starts (or the film ends), so narration pauses never expose the
+            # board. The first scene also covers any lead-in silence from t=0.
+            next_start = (
+                lines[index + 1].start_seconds if index + 1 < len(lines)
+                else narration_doc.duration
+            )
+            span_start = 0.0 if index == 0 else line.start_seconds
+            span_end = max(line.end_seconds, next_start)
+            last_key: Optional[tuple] = None
+
+            def key(time_seconds, cx, cy, zoom_value, radius, strength_value):
+                nonlocal last_key
+                film.shot(
+                    time_seconds, cx, cy, zoom_value,
+                    radius=radius, strength=strength_value,
+                )
+                last_key = (time_seconds, cx, cy, zoom_value, radius, strength_value)
+
             shot = shot_by_id.get(line.line_id, CinematicSkillShot(
                 line_id=line.line_id,
                 kind="motion",
                 title=f"SCENE {index + 1:02d}",
                 procedural_theme="illustrative",
-                subject="Narration visual",
             ))
             if shot.kind not in self.SUPPORTED_KINDS:
                 raise CinematicSkillFilmBuildError(
@@ -409,14 +524,13 @@ class CinematicSkillFilmBuilder:
                     f"unsupported procedural theme {shot.procedural_theme!r}"
                 )
 
-            x = index * 3600.0
+            x = index * SCENE_SPACING
             y = 0.0
             zoom, radius, strength = self.CAMERA_PRESETS[shot.camera_preset]
             if shot.scene_motion is None:
-                film.shot(
-                    line.start_seconds, x, y, zoom,
-                    radius=radius, strength=strength,
-                )
+                if index == 0 and line.start_seconds > 1e-6:
+                    key(0.0, x, y, zoom, radius, strength)
+                key(line.start_seconds, x, y, zoom, radius, strength)
             else:
                 motion = shot.scene_motion
                 if not isinstance(motion, SceneMotion):
@@ -486,22 +600,30 @@ class CinematicSkillFilmBuilder:
                             continue
                         camera_x = x - pan_x * viewport_width / zoom_value
                         camera_y = y - pan_y * viewport_height / zoom_value
-                        film.shot(
-                            key_time, camera_x, camera_y, zoom_value,
-                            radius=1600.0 / zoom_value, strength=strength,
-                        )
+                        if frame == 0 and index == 0 and line.start_seconds > 1e-6:
+                            key(0.0, camera_x, camera_y, zoom_value,
+                                1600.0 / zoom_value, strength)
+                        key(key_time, camera_x, camera_y, zoom_value,
+                            1600.0 / zoom_value, strength)
                         previous_time = key_time
                 except (TypeError, ValueError) as exc:
                     raise CinematicSkillFilmBuildError(
                         f"Director camera motion is invalid: {exc}"
                     ) from exc
 
+            # Hold the final framing through the pause so the camera never
+            # drifts across empty board toward a scene that has not started.
+            if last_key is not None:
+                hold_time = span_end - 1.0 / fps
+                if hold_time > last_key[0] + 1e-6:
+                    key(hold_time, *last_key[1:])
+
             if shot.kind in visual_kinds:
                 if shot.image_path:
                     key, aspect = self._stage_image(narration_doc, shot.image_path)
                     print_item = engine.Print(
                         key, x=x, y=y, w=2500,
-                        t_in=line.start_seconds, t_out=line.end_seconds,
+                        t_in=line.start_seconds, t_out=span_end,
                         paper=(shot.kind == "evidence"),
                         pin=(shot.kind == "image"),
                         label=shot.title or None, aspect=aspect,
@@ -541,7 +663,7 @@ class CinematicSkillFilmBuilder:
                         film.add(engine.FilmFrame(
                             film_visual,
                             t_in=min(line.end_seconds, line.start_seconds + 0.35),
-                            t_out=line.end_seconds,
+                            t_out=span_end,
                         ))
                 else:
                     element_tracks = tuple(
@@ -553,14 +675,24 @@ class CinematicSkillFilmBuilder:
                             "element motion requires a resolved visual layer; "
                             "procedural fallback supports scene-camera motion only"
                         )
+                    theme = shot.procedural_theme or (
+                        shot.kind if shot.kind in self.PROCEDURAL_THEMES else "illustrative"
+                    )
+                    line_text = getattr(line, "spoken_text", "") or getattr(line, "caption", "") or ""
+                    motif, accent = select_procedural_motif(
+                        theme, line_text, index, previous_motif,
+                    )
+                    previous_motif = motif
                     film.add(engine.ProceduralScene(
-                        theme=shot.procedural_theme or (shot.kind if shot.kind in self.PROCEDURAL_THEMES else "illustrative"),
-                        subject=shot.subject or shot.title or "",
-                        t_in=line.start_seconds,
-                        t_out=line.end_seconds,
+                        theme=theme,
+                        subject=shot.subject or derive_scene_label(line_text) or shot.title or "",
+                        t_in=span_start,
+                        t_out=span_end,
                         seed=index + 1,
                         x=x,
                         y=y,
+                        motif=motif,
+                        accent=accent,
                     ))
             elif shot.kind == "card":
                 body = shot.body or (line.caption or line.spoken_text,)
@@ -576,7 +708,7 @@ class CinematicSkillFilmBuilder:
                 film.add(engine.Card(
                     x=x, y=y, w=2920, h=1580,
                     t_in=line.start_seconds,
-                    t_out=line.end_seconds,
+                    t_out=span_end,
                     title=shot.title or f"KEY IDEA {index + 1:02d}",
                     lines=wrapped,
                     accent=(112, 178, 182),
@@ -587,7 +719,7 @@ class CinematicSkillFilmBuilder:
                 title = shot.title or line.caption or line.spoken_text
                 film.add(engine.BigText(
                     text=title, x=x, y=y, size=190,
-                    t_in=line.start_seconds, t_out=line.end_seconds,
+                    t_in=line.start_seconds, t_out=span_end,
                     font="cond", type_on=0.45, rules=True,
                 ))
             else:
@@ -597,7 +729,7 @@ class CinematicSkillFilmBuilder:
                     )
                 film.add(engine.Counter(
                     x=x, y=y, size=260, value=shot.counter_value,
-                    t_in=line.start_seconds, t_out=line.end_seconds,
+                    t_in=line.start_seconds, t_out=span_end,
                     dur=min(1.3, max(0.35, line.end_seconds - line.start_seconds)),
                     prefix=shot.counter_prefix, suffix=shot.counter_suffix,
                     caption=shot.counter_caption or shot.title,

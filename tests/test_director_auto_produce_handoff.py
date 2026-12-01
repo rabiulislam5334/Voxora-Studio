@@ -62,6 +62,13 @@ def test_handoff_maps_approved_current_plan_to_existing_shot_contract():
     assert shots[0].body == ("Why does the planet move?",)
 
 
+def test_handoff_subject_is_an_excerpt_of_the_spoken_line_not_the_generic_shot_type():
+    script, source, plan, doc = _fixture()
+    shots = build_cinematic_skill_handoff(plan, **_args(script, source, doc))
+    assert shots[0].subject == "WHY DOES THE PLANET MOVE"
+    assert shots[0].subject.casefold() != shots[0].title.casefold()
+
+
 def test_handoff_requires_explicit_approval():
     script, source, plan, doc = _fixture()
     args = _args(script, source, doc)

@@ -9,6 +9,7 @@ from app.universal.cinematic_skill_builder import (
     CinematicSkillFilmBuildError,
     CinematicSkillFilmBuilder,
     CinematicSkillShot,
+    SCENE_SPACING,
 )
 from app.universal.motion import MotionKeyframe, MotionTrack, SceneMotion
 from app.universal.cinematic_skill_timing import (
@@ -75,14 +76,18 @@ def test_builds_one_animated_procedural_scene_per_narration_line_by_default(tmp_
 
     assert film.duration == 4.0
     assert film.fps == 30
-    assert len(film.cam_keys) == 2
+    # Each scene is keyed on arrival and held until just before the next scene,
+    # so the camera never glides across empty board mid-line.
+    assert len(film.cam_keys) == 4
     assert len(film.items) == 2
     assert all(item.kwargs["theme"] == "illustrative" for item in film.items)
-    assert all(item.kwargs["subject"] == "Narration visual" for item in film.items)
+    # Subjects are excerpts of the spoken line, not a generic placeholder.
+    assert film.items[0].kwargs["subject"] == "VOYAGER CROSSED THE HELIOPAUSE"
+    assert film.items[1].kwargs["subject"] == "ENTERED INTERSTELLAR SPACE"
     assert film.items[0].kwargs["t_in"] == 0.0
     assert film.items[0].kwargs["t_out"] == 2.0
     assert film.items[0].kwargs["x"] == 0.0
-    assert film.items[1].kwargs["x"] == 3600.0
+    assert film.items[1].kwargs["x"] == SCENE_SPACING == 6000.0
 
 
 def test_explicit_counter_shot_requires_and_uses_integer_value(tmp_path):
@@ -207,9 +212,10 @@ def test_director_camera_presets_change_camera_zoom_deterministically(tmp_path):
         CinematicSkillShot(2, camera_preset="map_wide"),
     ]
     film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(doc, shots)
-    assert [key[3] for key in film.cam_keys] == [1.22, 0.86]
+    # Each preset is keyed on arrival and held through its line.
+    assert [key[3] for key in film.cam_keys] == [1.22, 1.22, 0.86, 0.86]
     assert film.cam_keys[0][4] == {"radius": 1350, "strength": 0.56}
-    assert film.cam_keys[1][4] == {"radius": 2050, "strength": 0.42}
+    assert film.cam_keys[2][4] == {"radius": 2050, "strength": 0.42}
 
 
 def test_unknown_camera_preset_is_rejected(tmp_path):
@@ -382,7 +388,7 @@ def test_director_scene_motion_becomes_real_start_and_end_film_camera_keys(tmp_p
         )],
     )
 
-    assert len(film.cam_keys) == 3  # start + end for Director shot, plus next line default
+    assert len(film.cam_keys) == 4  # Director start + end, plus next line arrival + hold
     start, end = film.cam_keys[:2]
     assert start[0] == 0.0
     assert end[0] == pytest.approx(2.0 - (1.0 / 30.0))
@@ -439,7 +445,7 @@ def test_director_scene_motion_preserves_intermediate_camera_keyframes(tmp_path)
     assert [key[3] for key in director_keys] == pytest.approx([0.9, 1.25, 1.1])
     assert director_keys[0][1] > director_keys[1][1]
     assert director_keys[1][1] < director_keys[2][1]
-    assert len(film.cam_keys) == 4  # three Director keys plus the next line
+    assert len(film.cam_keys) == 5  # three Director keys plus next line arrival + hold
 
 
 def test_director_scene_motion_rejects_wrong_shot_provenance(tmp_path):
