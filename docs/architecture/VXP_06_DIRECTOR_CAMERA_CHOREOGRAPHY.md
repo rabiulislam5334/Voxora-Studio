@@ -23,10 +23,20 @@ Connect the existing deterministic Production Director intent to the existing Ci
 Focused tests cover intent-to-preset mapping, deterministic zoom/focus values, and rejection of unknown presets. Windows + Ubuntu CI remains the merge gate. A real Skia render and target-PC visual review remain separate acceptance gates.
 
 
-## Layered 2.5D parallax foundation (PR candidate)
+## Layered 2.5D parallax foundation (PR #170 merged; CI VERIFIED)
 
 - Adds `add_layered_parallax_tracks`, an adapter that augments an existing camera pan with per-element translations derived from explicit depth values.
 - Depth is normalized from 0 (background) to 1 (foreground). Every visible composition layer must have exactly one depth value; at least two distinct depths are required.
 - Reuses the existing `SceneComposition`, `SceneMotion`, and `MotionRasterRenderer` contracts. It does not introduce a second renderer or alter the supplied narration/audio timeline.
 - Inputs must already be independently separated image layers (typically transparent PNGs). Automatic photo segmentation, alpha-mask creation, depth estimation, and subject recognition are explicitly out of scope for this foundation.
 - This is a tested composition/motion adapter, not yet wired into the Auto Produce Film pipeline or desktop UI. CI and target-PC visual/performance acceptance remain pending.
+
+
+## Film-builder parallax integration (PR candidate)
+
+- Adds a typed `CinematicSkillVisualLayer` input to the existing `CinematicSkillShot` contract.
+- The existing Film builder now stages each supplied layer as PNG with alpha preserved, orders layers deterministically, builds a shared `SceneComposition`, and applies the existing `add_layered_parallax_tracks` adapter to the Director's camera pan.
+- Each Film `Print` layer receives only its own element motion tracks; the existing Film camera spline continues to supply the shared camera movement and narration timestamps remain unchanged.
+- Layer geometry is normalized and bounded; IDs must be unique, depth values must include at least two distinct levels, source images must match their declared aspect/bounds, and the parallax adapter rejects missing camera pan or conflicting tracks.
+- This is the Film-rendering integration seam. The current still-image resolver still returns one asset per shot and does not yet discover or package layer groups from the VisualAssetCatalog; automatic layer-group acquisition/authoring and desktop UI exposure remain follow-up work. A flattened single image is never misrepresented as separated depth layers.
+- Target-PC Skia rendering and memory/performance acceptance remain separate from CI.
