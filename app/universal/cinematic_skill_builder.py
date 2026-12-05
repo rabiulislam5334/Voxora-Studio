@@ -21,6 +21,8 @@ from typing import Optional, Sequence
 from app.universal.composition import CompositionCanvas, CompositionElement, SceneComposition, VisualTransform
 from app.universal.motion import SceneMotion, evaluate_scene_motion
 from app.universal.parallax_motion import ParallaxMotionError, add_layered_parallax_tracks
+from app.universal.cinematic_skill_timing import CinematicSkillTimingError
+from app.universal.script_scene_content import ScriptSceneContent, extract_scene_content
 
 class CinematicSkillFilmBuildError(ValueError):
     """Raised when a narration-backed shot plan cannot become a valid Film."""
@@ -299,6 +301,9 @@ class CinematicSkillShot:
     procedural_theme: Optional[str] = None
     subject: Optional[str] = None
     visual_layers: tuple[CinematicSkillVisualLayer, ...] = ()
+    # Exact Director subject phrase (not the derived caption). Used as the hub of a
+    # script-specific concept diagram; never invented by the builder.
+    visual_subject: Optional[str] = None
 
 
 class CinematicSkillFilmBuilder:
@@ -443,10 +448,14 @@ class CinematicSkillFilmBuilder:
         narration_doc.meta = metadata
         return key, width / height
 
-    def __init__(self, *, engine_module=None):
+    def __init__(self, *, engine_module=None, script_scenes: bool = True):
         # Dependency injection keeps tests and the core Voxora install independent
         # of the optional NumPy/Skia runtime.
         self._engine_module = engine_module
+        # When True, shots with no verified still and recognisable script content
+        # (years, quantities, comparisons, steps, named terms) render as a
+        # script-specific infographic instead of a generic abstract motif.
+        self._script_scenes = bool(script_scenes)
 
     def _engine(self):
         if self._engine_module is not None:
@@ -476,6 +485,34 @@ class CinematicSkillFilmBuilder:
                 "Split the narration into shorter timed lines instead of dropping script text."
             )
         return lines
+
+    @staticmethod
+    def _script_scene_items(narration_doc, line, content: ScriptSceneContent) -> list[dict]:
+        """Engine item dicts with reveal times.
+
+        A reveal uses the measured start of the exact spoken token when word
+        alignment exists. Without it there is no interpolation of word timing:
+        items are revealed on an explicit, evenly spaced schedule inside the line.
+        """
+        count = len(content.items)
+        duration = line.end_seconds - line.start_seconds
+        step = max(0.3, (duration - 0.9) / max(1, count))
+        out: list[dict] = []
+        for k, item in enumerate(content.items):
+            reveal = None
+            try:
+                reveal = float(narration_doc.W(line.line_id, item.token, item.nth))
+            except CinematicSkillTimingError:  # no alignment/token for this item: use the schedule
+                reveal = None
+            if reveal is None or not (line.start_seconds <= reveal < line.end_seconds):
+                reveal = line.start_seconds + min(0.3 + k * step, max(0.0, duration - 0.35))
+            out.append({
+                "label": item.label, "text": item.text, "number": item.number,
+                "prefix": item.prefix, "suffix": item.suffix, "decimals": item.decimals,
+                "animate": item.animate, "value": item.value, "unit": item.unit,
+                "reveal": round(reveal, 3),
+            })
+        return out
 
     def build(
         self,
@@ -797,18 +834,39 @@ class CinematicSkillFilmBuilder:
                         theme, line_text, index, previous_motif,
                         subject=shot.subject,
                     )
-                    previous_motif = motif
-                    film.add(engine.ProceduralScene(
-                        theme=theme,
-                        subject=shot.subject or derive_scene_label(line_text) or shot.title or "",
-                        t_in=span_start,
-                        t_out=span_end,
-                        seed=index + 1,
-                        x=x,
-                        y=y,
-                        motif=motif,
-                        accent=accent,
-                    ))
+                    content = None
+                    if self._script_scenes and hasattr(engine, "ScriptScene"):
+                        content = extract_scene_content(
+                            line_text, intent=theme, subject=shot.visual_subject,
+                        )
+                    if content is not None:
+                        # The line has its own years/numbers/terms: draw those, not a
+                        # generic motif. Same backdrop, camera and timing as the fallback.
+                        previous_motif = content.layout
+                        film.add(engine.ScriptScene(
+                            layout=content.layout,
+                            items=self._script_scene_items(narration_doc, line, content),
+                            subject="",
+                            t_in=span_start,
+                            t_out=span_end,
+                            seed=index + 1,
+                            x=x,
+                            y=y,
+                            accent=accent,
+                        ))
+                    else:
+                        previous_motif = motif
+                        film.add(engine.ProceduralScene(
+                            theme=theme,
+                            subject=shot.subject or derive_scene_label(line_text) or shot.title or "",
+                            t_in=span_start,
+                            t_out=span_end,
+                            seed=index + 1,
+                            x=x,
+                            y=y,
+                            motif=motif,
+                            accent=accent,
+                        ))
             elif shot.kind == "card":
                 body = shot.body or (line.caption or line.spoken_text,)
                 wrapped = tuple(
