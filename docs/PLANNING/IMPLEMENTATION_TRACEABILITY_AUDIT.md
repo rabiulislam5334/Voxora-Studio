@@ -2,6 +2,7 @@
 
 **Audit baseline:** `main` at `68129e8575ac0cec506b0c3324fd89d349bb3c22` (2026-11-20; historical snapshot).  
 **Post-audit delta:** merged PRs #118 and #119 are recorded in Section 7 against `main` at `93bd796c4c7855a71fd5d75efbbdcf9f395c1201` (2026-11-21).
+**Reconciliation update (2026-12-05):** §8 below cross-references T-61…T-73 to their original specification sections, maps PC-1…PC-13 to `main` at `1911f94`, and corrects earlier statements. Sections 1–7 are preserved as the historical record.  
 **Purpose:** Reconcile the current repository against the recovered Rev 0.4 Master Specification and recent merged delivery history.  
 **Audit type:** Source/document/test inventory. This is not a target-PC runtime, performance, visual-quality, or licensing certification.
 
@@ -244,3 +245,81 @@ The preceding sections remain the historical row-level audit snapshot at their s
 ### Next-sequence correction
 
 Do not implement another Auto Produce feature slice solely from the prior Section 5 proposal: its Director handoff and initial still-image acquisition portions have since been delivered by PRs #118 and #119. First complete the canonical VXP-00 registry/source-recovery and traceability gates. Then select the next bounded integration from the current approved README, after checking exact dependencies and existing source/tests.
+
+---
+
+## 8. Rev 0.4 authoritative reconciliation (2026-12-05, `main` at `1911f94`)
+
+**Sources.** `VOXORA_MASTER_SPECIFICATION_REV_0_4.md` (provenance and SHA-256 in [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md)). The §23 traceability rows are short descriptions; the full requirements live in the sections cited below (§23.2 maps each "R03 Part" to its section). "Overlay" means the *second* §24 of that file. Evidence is source/test/commit inspection only; **no target-PC verification is claimed** and CI is stated per row only where evidenced (see README §5.1a).
+
+### 8.1 T-61…T-73 cross-reference to original requirements
+
+| ID | Original source and substance | Status in Rev 0.4 | Current-main evidence and status | Open IDs |
+|---|---|---|---|---|
+| T-61 | §7.5, D-27, D-28, R-10 card. Source tracking and licence notes; factual-review checkpoints; exportable citations/credits; AI reconstructions never presented as archival; content class (factual / illustrative-dramatized / speculative-reconstructed) visible and exportable; manual path needs only Core and the asset registry, automated path needs R-3, R-4, R-7 and yields reviewable proposals; maps via §17, map data UD-44 | CR / PF | **PARTIAL (minimal).** `app/universal/wikimedia_commons.py` (licence-filtered, opt-in; PR #166), `visual_attribution_manifest.py` sidecar (PR #168), on-frame ILLUSTRATIVE label (PR #161). **Missing:** class model, factual-review checkpoint, credits export, manual path. Cinematic Skill is not the Documentary Engine. | UD-52, UD-44 |
+| T-62 | §13.6, §13.3, D-33/D-34. Separate tracks (narration, character voices, non-verbal, BGM, SFX, ambience) routed through buses; ducking only when enabled; Edge TTS not assumed expressive; acceptance: tracks stay separate through save/load/render, manual placement never replaced, failing stage reported | CR / PF | **PARTIAL.** `app/audio/mixer.py` (music list, fades, limiter); supplied narration muxed unchanged in Auto Produce. No separate SFX/ambience/vocal tracks or buses. | UD-56, UD-35 |
+| T-63 | §16.2, D-35. CE-1 basic 2D (library, expressions/poses, props, continuity, reactions); CE-2 2D animation (rigs, frame/layer animation); CE-3 advanced hybrid/2.5D/3D | CR / PF | **CE-1 NOT STARTED; CE-2 narrow sliver** (`character_animation.py`, `character_action_auto_produce.py`, PRs #151/#153, unnumbered `9f8cf08`; walk cycle on pre-layered art); **CE-3 first ingredient** (`parallax_motion.py`, PRs #170–#172). CE-3 "optional, never required" is superseded in capability terms by CR-0.4-01. | UD-38, UD-19 |
+| T-64 | §11.3, D-36/D-37. Seven categories (source; licence name+version; attribution; commercial-use; redistribution; derivative-work; retrieval date); *unknown* is a valid recorded state and is flagged, not treated as cleared; record stays attached through save, relink, composition import and credits export | CR / PF | **PARTIAL.** `AssetProvenance` (`visual_assets.py`) holds source, license (one string), attribution, source_uri and opaque metadata. Structured licence version, commercial/redistribution/derivative rights and retrieval date are absent as fields; unknown-flagging and a project-wide credits export are not evidenced. | UD-48 |
+| T-65 | §11.4, SC-02, D-38. Assets linked, not copied; resolution relative → absolute → missing; missing never drops the referencing element; detection on open and before render; relink returns a changeset; legacy `settings.studio` paths adopted read-only | CR / PF | **PARTIAL (detection only).** `asset_library.verify_asset` / `resolve_asset_path`; Scenes UI marks missing media. The managed library **copies** assets, which differs from "linked, not copied" (see CR-0.4-04, proposed). | UD-12 |
+| T-66 | §19.4–19.6, D-40/D-41/D-74. Autosave, snapshot, backup, crash recovery, render-job recovery are five distinct things; no zero-loss promise; render-job recovery OPEN | CR | **PARTIAL.** Rolling backups; snapshot control/store primitives (disabled by default); Auto Produce publishes through a staging file with atomic replace (cleanup, not recovery). R-2b remains **BLOCKED** (Windows Lock Spike and Fix-A not authorized). | UD-32 |
+| T-67 | §20.3, D-49…D-53. Safe Windows paths; Unicode/Bengali filenames; no shell strings; user values never interpreted as FFmpeg options or filter-graph syntax; secrets from environment; imported data inert; user-authored code DEFERRED | CR / DEFERRED | **PARTIAL.** Argument-list subprocess calls (`app/audio/ffmpeg_tool.py`); Commons host allowlist and size caps; external-plan size/duplicate-key limits (`external_visual_direction.py`). **Not evidenced:** filter-graph escaping audit, Bengali-filename end-to-end test, independent security review. | UD-57, UD-53 |
+| T-68 | §20.4, D-54/D-55. Local by default, no telemetry, no hidden uploads; disclosure before transfer; Edge TTS is online | CR / EI | **PARTIAL.** Commons access is off by default behind a consent dialog (PR #167). Edge TTS remains online; no per-job disclosure gate evidenced. | UD-33 |
+| T-69 | §18.6–18.9, D-56…D-59, TS-05/08/11, PF-AC-01…05. Benchmark records in the §18.6 form; RP-1 reproducibility for motion graphics; graceful low-memory failure; failed-render error information (stage, item, exit status, log, next step) | CR / OPEN | **PARTIAL.** Black/frozen/washed-out QC (`app/audio/visual_qc.py`), decoded-frame and duration validation, cancellation and temp cleanup. **No §18.6-form benchmark record** exists for any Voxora run; error-information completeness is unaudited. | UD-46, UD-47, TS-05, TS-08 |
+| T-70 | §20.6, D-71. One project workspace; every stage a view of the same data; stage table including production-mode selection | CR / PF | **PARTIAL.** Auto Produce workspace (`app/ui/auto_produce_tab.py`, PR #124) beside the legacy Produce page; no production-mode selector; Dashboard/Projects/Subtitles/Settings pages remain placeholders per the audit. | UD-59 |
+| T-71 | §21.2 PC-1…PC-13; R-12/R-13 | CR (planning) | See §8.2. | — |
+| T-72 | Appendix D, D-70. No casual rewrites; change requests for major features; frozen decisions change only with owner approval; log changes | CR | **Rule recorded, previously not followed.** The README acted as the de-facto log without change requests. [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md) now records CR-0.4-01/02 (approved) and CR-0.4-03…05 (proposed only). | — |
+| T-73 | §20.3 secret management, D-51 | EI | **IMPLEMENTED (repository ignore policy).** `.gitignore` lines 12–14: `.env`, `.env.*`, `!.env.example` (verified 2026-12-05). Spec cites "lines 12–14"; the earlier audit's "11–14" was imprecise. | — |
+
+### 8.2 PC-1…PC-13 status against `main`
+
+Source: spec §21.2 (planning direction, not authorization; R-7 is an integration stage assembled from PC-4/5/6/9).
+
+| PC | Stage / workstream | Status on `main` | Notes and dependency |
+|---|---|---|---|
+| PC-1 Core foundations | R-1; SC-01…SC-10 | **PARTIAL** | Shared project session (#111), timebase TS-01 complete (141,120,000 ticks/s, spec overlay §24.4), engine/capability registry, sequential render graph (#125). SC shapes are decided by owning stages. |
+| PC-2 Persistence and reliability | R-2a (WS-A); R-2b (WS-G/H) | **R-2a bounded; R-2b BLOCKED** | R-2b needs separate authorizations. Untouched. |
+| PC-3 Profiles and asset systems | R-3 (WS-B/C) | **PARTIAL** | `app/universal/profiles/registry.py` implements **6** built-in profiles (`quasivanta`, `veltracis`, `sizzjin`, `drowsehaven`, `rihvaya`, `mindniq`); the planning catalogue defines 14 (CP-01…CP-14, e.g. CP-06 "Niq Exposed" — its mapping to `mindniq` is not verified) and the specification's T-11 refers to "10 IDs" and a provisional WPM table (UD-09). Neither 10 nor 14 is fully implemented, and the 14-profile catalogue has no change request. Asset registry/provenance per T-64/T-65. |
+| PC-4 Script Intelligence | R-3 (WS-D) | **PARTIAL** | Deterministic storyboard diagnostics; the 10 historical codes are unmapped; thresholds UD-10 open (Appendix B: Blocked). |
+| PC-5 Scene Planning and Director | R-4 (WS-E) | **PARTIAL** | `production_director.py` is deterministic; UD-04/UD-11 formulas unresolved; built before those decisions were recorded. |
+| PC-6 Timeline foundation | R-5 (WS-I) | **NOT STARTED as an editor; foundations exist** | Canonical timebase, composition timelines. Retained and deferred per CR-0.4-02; waits on TS-05, TS-10. |
+| PC-7 Basic Motion Graphics | R-12 (WS-J) | **Waiting on TS-02/TS-03** | Motion contracts and `MotionRasterRenderer` exist; no renderer selected, no composition storage decision. Cinematic Skill is an Auto Produce adapter (CR-0.4-03 proposed), not the R-12 selection. |
+| PC-8 Advanced Motion Graphics | R-13 (WS-K) | **NOT STARTED as specified** | #173 script scenes are a rule-based slice resembling Auto mode (§17.3A); maps blocked on TS-07/UD-44. |
+| PC-9 Audio and Sound Design | R-6 | **PARTIAL** | Per T-62. No tracks/buses/SFX. |
+| PC-10 Documentary workflows | R-10 | **NOT STARTED as a workflow** | Per T-61. |
+| PC-11 Cartoon and Character | R-9 | **PARTIAL (narrow)** | Per T-63. |
+| PC-12 Hybrid media and colorization | R-8 | **NOT STARTED** | Ingredients only: FFmpeg image/video adapter, character overlay composite. |
+| PC-13 Optional AI; G4 3D | R-11 | **Deferred in spec; capability retained by CR-0.4-01** | Optional SD.cpp provider (#103) was built before the UD-17 hardware feasibility study; it remains optional, off by default, real inference NOT VERIFIED. |
+
+### 8.3 Five permanent visual dimensions (CR-0.4-01) — implementation status
+
+Statuses are for the *capability*; none is claimed complete. The mandatory declaration/routing/diagnostic layer is **not yet implemented** for any dimension.
+
+| Dimension | Evidence on `main` | Status |
+|---|---|---|
+| 2D | Raster composition, keyframed motion, Cinematic Skill Film (procedural scenes, script scenes, stills), cutout walk cycle | PARTIAL |
+| 2.5D | Camera choreography (#157–#160, #169), layered parallax adapter (#170) and Film integration (#171), layer-group discovery (#172); nothing produces layer groups; no segmentation/depth | PARTIAL |
+| 3D | Only a workflow descriptor (`app/universal/workflow.py`); no runtime, contract or test | NOT STARTED |
+| 4D (time-evolving 3D) | None | NOT STARTED |
+| Hybrid | FFmpeg image/video segments; layered character overlay on a base video; no Director-routed hybrid scene | PARTIAL (ingredients) |
+| Routing contract (declarations, Director routing, unsupported diagnostics, profile-aware selection) | `engines.py`/`capability_resolution.py` provide generic descriptors; no per-dimension declarations or diagnostics | NOT STARTED |
+
+### 8.4 Corrections to earlier statements in this audit and in the 2026-12-05 read-only report
+
+| Earlier statement | Correction |
+|---|---|
+| T-61…T-73 rows are "short form" and the specification is unavailable | The specification is now available; §8.1 cites the original sections. |
+| §2E "PC-1…PC-13 remains unreconciled" | Reconciled in §8.2. |
+| T-73 "`.gitignore` lines 11–14" | Lines 12–14 (verified). |
+| T-64 "specified categories not fully represented" | Sharpened: seven categories enumerated; *unknown flagged, not cleared* (D-36) is not evidenced. |
+| T-65 / §2E noted the managed importer only | Also a divergence from SC-02 "linked, not copied"; recorded as CR-0.4-04 (proposed). |
+| §2 / §7 Auto Produce rows: "timed explainer cards; no UI wiring" | Superseded by PRs #123–#128, #161–#173 (README §5.1a). Rows are retained as history. |
+| T-47/T-48/T-49/T-63 "no rig/pose/action runtime identified" | A narrow cutout walk-cycle exists (PRs #151/#153, `9f8cf08`); pose/expression library, multi-character acting and lip-sync still absent. |
+| §2A 2.5D "no parallax renderer" | Parallax adapter and Film integration exist (#170–#172) but require pre-separated layers. |
+| R-7 treated as delivered progress | Appendix B lists R-7 as Blocked on R-3/R-4/R-5; the vertical slice bypasses PC-6 and PC-9 and had no change-control record (CR-0.4-03 proposed). |
+| SD.cpp provider (#103) | Predates the UD-17 feasibility study required for R-11; flagged, not changed. |
+| 2026-12-05 read-only report: "main has 14 profiles" | Incorrect. Code has 6 built-in profiles; 14 is the planning catalogue (CP-01…CP-14). |
+| Rev 0.4 treated as settled | Rev 0.4 is a draft rebaseline whose review checklist is not recorded as complete; owner confirmation of which FINAL decisions are approved is outstanding. |
+
+### 8.5 Authorization status after this reconciliation
+
+**Approved (owner, 2026-12-05):** CR-0.4-01 (five permanent visual dimensions), CR-0.4-02 (R-5 retained; manual timeline never a prerequisite of Auto Produce), the VXP-00.4/00.5 documentation close-out and Phase B captions. **Proposed only:** CR-0.4-03, -04, -05. **Still not authorized:** TS spikes (TS-02…TS-11), R-2b Windows Lock Spike, Fix-A, PR #1 governance, renderer selection, any mandatory paid/cloud service, any new project schema.
