@@ -18,7 +18,9 @@ from types import SimpleNamespace
 from typing import Callable, Optional, Sequence
 
 from app.audio.ffmpeg_tool import FFmpegTool
-from app.audio.visual_qc import MAX_WASHED_OUT_SECONDS, inspect_visual_anomalies
+from app.audio.visual_qc import (
+    MAX_WASHED_OUT_SECONDS, inspect_visual_anomalies, sustained_black_seconds,
+)
 from app.core.exceptions import MediaError
 from app.universal.cinematic_skill_adapter import (
     CinematicSkillRenderCoordinator,
@@ -210,10 +212,13 @@ class SuppliedNarrationMuxer:
                 raise CinematicSkillAutoProduceError(
                     f"final MP4 visual inspection failed: {exc}"
                 ) from exc
-            if visual_qc.max_black_duration_s > 0.75:
+            # The Film's own fade-in/fade-out touch the video edges and are legitimate;
+            # black anywhere else (or an over-long edge fade) is still rejected.
+            black_s = sustained_black_seconds(visual_qc, duration)
+            if black_s > 0.75:
                 raise CinematicSkillAutoProduceError(
                     "final MP4 contains a sustained black interval "
-                    f"({visual_qc.max_black_duration_s:.2f}s)"
+                    f"({black_s:.2f}s)"
                 )
             # Blank / washed-out board frames are a production failure: the Film left
             # part of the timeline without a visual. This runs on the temporary file,

@@ -1620,6 +1620,7 @@ class ProceduralScene(Item):
                 c.drawLine(gx, -self.HALF_H, gx, self.HALF_H, paint(grid_color, 0.10 * a, stroke=2))
             for gy in range(-1440, 1441, 180):
                 c.drawLine(-self.HALF_W, gy, self.HALF_W, gy, paint(grid_color, 0.10 * a, stroke=2))
+            self._res, self._t = res, t  # context for layouts that draw text
             getattr(self, "_draw_" + self.motif)(c, u, a)
             # Never let an abstract fallback be mistaken for documentary evidence.
             draw_text(c, res, "ILLUSTRATIVE", -1660, 1030, 38, "mono",
@@ -1631,6 +1632,225 @@ class ProceduralScene(Item):
                           (198, 216, 226), 0.78 * a, 0.02, "left", reveal=shown)
         finally:
             c.restore()
+
+class ScriptScene(ProceduralScene):
+    """Script-specific infographic: the line's own years, numbers and terms, drawn.
+
+    ``items`` are plain dicts copied from the narration line by the builder
+    (label, text, number, prefix, suffix, decimals, animate, value, reveal).
+    Nothing here invents data: bar heights are proportional to the supplied
+    values, the timeline shows the supplied years, and every word on screen came
+    from the script. ``reveal`` is the absolute film time at which the item
+    appears (a measured word cue when available). Same navy backdrop, accents
+    and ILLUSTRATIVE marker as ProceduralScene, so scenes stay continuous.
+    """
+    LAYOUTS = ("timeline", "stats", "compare", "terms", "journey", "steps")
+    MOTIFS = ProceduralScene.MOTIFS + LAYOUTS
+    INK = (232, 240, 246)
+    SOFT = (170, 198, 212)
+
+    def __init__(self, layout, items, subject="", t_in=0.0, t_out=None, seed=1,
+                 x=0.0, y=0.0, accent=0):
+        if layout not in self.LAYOUTS:
+            raise ValueError(f"unknown script scene layout {layout!r}")
+        self.items = [dict(item) for item in items]
+        if not self.items:
+            raise ValueError("a script scene needs at least one item")
+        for k, item in enumerate(self.items):
+            item.setdefault("label", "")
+            item.setdefault("text", "")
+            item.setdefault("reveal", t_in + 0.3 + 0.5 * k)
+        super().__init__(theme="illustrative", subject=subject, t_in=t_in, t_out=t_out,
+                         seed=seed, x=x, y=y, motif=layout, accent=accent)
+        self.layout = layout
+
+    # ---- small helpers -------------------------------------------------
+    def _txt(self, c, text, x, y, size, font="label", rgb=None, alpha=1.0, maxw=None,
+             align="center", track=0.02):
+        if not text or alpha <= 0:
+            return
+        if maxw:
+            width = text_width(self._res, text, size, font, track)
+            if width > maxw:
+                size = max(size * 0.5, size * maxw / width)
+        draw_text(c, self._res, text, x, y, size, font, rgb or self.INK, alpha, track, align)
+
+    def _pop(self, item, dur=0.45):
+        return ramp(self._t, item["reveal"], dur)
+
+    def _block(self, c, text, x, y, size, rgb, alpha, maxw, max_lines=2, step=1.15, font="label"):
+        """Wrap by measured width and draw every line at one common size."""
+        if not text or alpha <= 0:
+            return
+        lines, line = [], ""
+        for word in str(text).split():
+            trial = f"{line} {word}".strip()
+            if line and text_width(self._res, trial, size, font, 0.02) > maxw:
+                lines.append(line)
+                line = word
+            else:
+                line = trial
+        if line:
+            lines.append(line)
+        lines = lines[:max_lines]
+        widest = max(text_width(self._res, ln, size, font, 0.02) for ln in lines)
+        if widest > maxw:
+            size = max(size * 0.5, size * maxw / widest)
+        for k, ln in enumerate(lines):
+            draw_text(c, self._res, ln, x, y + k * size * step, size, font, rgb, alpha, 0.02, "center")
+
+    # ---- layouts -------------------------------------------------------
+    def _draw_timeline(self, c, u, a):
+        pal, items = self.pal, self.items
+        n = len(items)
+        xs = [0.0] if n == 1 else [-1000 + k * 2000 / (n - 1) for k in range(n)]
+        axis_y = 90
+        c.drawLine(-1250, axis_y, 1250, axis_y, paint(pal["line"], 0.22 * a, stroke=7))
+        lead = -1250.0
+        for cx, item in zip(xs, items):
+            lead = max(lead, -1250 + (cx + 1250) * ease_out_cubic(self._pop(item, 0.7)))
+        c.drawLine(-1250, axis_y, lead, axis_y, paint(pal["line"], 0.85 * a, stroke=10))
+        for cx, item in zip(xs, items):
+            p = self._pop(item)
+            if p <= 0:
+                continue
+            e = ease_out_back(p)
+            c.drawCircle(cx, axis_y, 62 * e, paint(pal["glow"], 0.30 * a * p, blur=26))
+            c.drawCircle(cx, axis_y, 32 * e, paint(pal["warm"], a * p))
+            c.drawCircle(cx, axis_y, 32 * e, paint((250, 240, 214), 0.8 * a * p, stroke=5))
+            c.drawLine(cx, axis_y - 40, cx, axis_y - 130 * p, paint(pal["line"], 0.5 * a * p, stroke=5))
+            self._txt(c, item["text"], cx, axis_y - 170 + (1 - ease_out_cubic(p)) * 36, 250, "cond",
+                      self.INK, a * p, 560, track=0.04)
+            self._block(c, item["label"], cx, axis_y + 190, 92, self.SOFT, a * p, 560, max_lines=3)
+
+    def _draw_stats(self, c, u, a):
+        pal, items = self.pal, self.items
+        n = len(items)
+        centers = {1: [0], 2: [-640, 640], 3: [-1000, 0, 1000]}[min(n, 3)]
+        size = {1: 470, 2: 340, 3: 270}[min(n, 3)]
+        colw = {1: 2300, 2: 1150, 3: 880}[min(n, 3)]
+        for cx, item in zip(centers, items):
+            p = self._pop(item, 0.5)
+            if p <= 0:
+                continue
+            text = item["text"]
+            number = item.get("number")
+            if item.get("animate") and number is not None:
+                shown = number * ease_out_cubic(ramp(self._t, item["reveal"], 1.2))
+                text = (f'{item.get("prefix", "")}{shown:,.{int(item.get("decimals", 0))}f}'
+                        f'{item.get("suffix", "")}')
+            c.drawCircle(cx, -20, 340 * min(1.0, colw / 1200), paint(pal["glow"], 0.10 * a * p, blur=80))
+            self._txt(c, text, cx, 90 + (1 - ease_out_cubic(p)) * 40, size, "cond", self.INK,
+                      a * p, colw * 0.94, track=0.03)
+            c.drawLine(cx - colw * 0.2, 150, cx + colw * 0.2, 150, paint(pal["warm"], 0.8 * a * p, stroke=9))
+            self._block(c, item["label"], cx, 290, 112 if n < 3 else 92, self.SOFT, a * p, colw * 0.94)
+            if str(item.get("suffix", "")) == "%" and number is not None:
+                track_w = min(880, colw * 0.85)
+                pct = max(0.0, min(100.0, number)) / 100.0
+                fill = ease_out_cubic(ramp(self._t, item["reveal"] + 0.2, 1.2)) * pct
+                left = cx - track_w / 2
+                c.drawRect(skia.Rect.MakeLTRB(left, 560, left + track_w, 596), paint(pal["line"], 0.22 * a * p))
+                c.drawRect(skia.Rect.MakeLTRB(left, 560, left + track_w * fill, 596), paint(pal["warm"], 0.95 * a * p))
+
+    def _draw_compare(self, c, u, a):
+        pal, items = self.pal, self.items
+        n = len(items)
+        base_y, max_h, bar_w, gap = 400, 880.0, 400, 300
+        total = n * bar_w + (n - 1) * gap
+        vmax = max(float(item.get("value") or 0) for item in items) or 1.0
+        c.drawLine(-total / 2 - 200, base_y, total / 2 + 200, base_y, paint(pal["line"], 0.6 * a, stroke=8))
+        for k, item in enumerate(items):
+            p = self._pop(item, 0.3)
+            if p <= 0:
+                continue
+            value = float(item.get("value") or 0)
+            cx = -total / 2 + bar_w / 2 + k * (bar_w + gap)
+            full = max(80.0, max_h * value / vmax)
+            h = full * ease_out_cubic(ramp(self._t, item["reveal"], 0.95))
+            body = pal["warm"] if value == vmax else pal["mid"]
+            bar = skia.Rect.MakeLTRB(cx - bar_w / 2, base_y - h, cx + bar_w / 2, base_y)
+            c.drawRect(bar, paint(body, 0.9 * a))
+            c.drawRect(bar, paint(pal["hi"], 0.6 * a, stroke=5))
+            self._txt(c, item["text"], cx, base_y - h - 40, 190, "cond", self.INK, a * p,
+                      bar_w + gap * 0.9, track=0.03)
+            self._block(c, item["label"], cx, base_y + 120, 96, self.INK, a * p, bar_w + gap * 0.9)
+            if item.get("unit") and item.get("unit") != item["label"]:
+                self._txt(c, item["unit"], cx, base_y + 240, 72, "label", self.SOFT, a * p,
+                          bar_w + gap * 0.9)
+
+    def _draw_terms(self, c, u, a):
+        pal, items = self.pal, self.items
+        hub, others = items[0], items[1:]
+        hp = self._pop(hub, 0.5)
+        for k, item in enumerate(others):
+            ang = -math.pi / 2 + (k + 0.5) * 2 * math.pi / max(1, len(others))
+            nx, ny = 940 * math.cos(ang), 450 * math.sin(ang)
+            p = self._pop(item, 0.5)
+            if p <= 0:
+                continue
+            spoke = skia.Path()
+            spoke.moveTo(0, 0)
+            spoke.lineTo(nx, ny)
+            c.drawPath(partial_path(spoke, ease_out_cubic(p)), paint(pal["line"], 0.6 * a, stroke=7))
+            width = min(640.0, text_width(self._res, item["label"], 100, "label", 0.02) + 120)
+            rect = skia.Rect.MakeLTRB(nx - width / 2, ny - 92, nx + width / 2, ny + 92)
+            c.drawRRect(skia.RRect.MakeRectXY(rect, 92, 92), paint(pal["deep"], 0.95 * a * p))
+            c.drawRRect(skia.RRect.MakeRectXY(rect, 92, 92), paint(pal["hi"], 0.8 * a * p, stroke=6))
+            self._txt(c, item["label"], nx, ny + 34, 100, "label", self.INK, a * p, width - 100)
+        if hp > 0:
+            e = ease_out_back(hp)
+            c.drawCircle(0, 0, 360 * e, paint(pal["glow"], 0.28 * a * hp, blur=70))
+            c.drawCircle(0, 0, 290 * e, paint(pal["deep"], 0.97 * a * hp))
+            c.drawCircle(0, 0, 290 * e, paint(pal["warm"], 0.9 * a * hp, stroke=10))
+            self._txt(c, hub["label"], 0, 40, 124, "label", self.INK, a * hp, 480)
+
+    def _draw_journey(self, c, u, a):
+        pal, items = self.pal, self.items
+        n = len(items)
+        xs = [0.0] if n == 1 else [-1000 + k * 2000 / (n - 1) for k in range(n)]
+        ys = [150 * math.sin(k * 1.35 + (self.seed % 3)) for k in range(n)]
+        for k in range(1, n):
+            q = ease_out_cubic(ramp(self._t, items[k]["reveal"] - 0.5, 0.7))
+            if q <= 0:
+                continue
+            seg = skia.Path()
+            seg.moveTo(xs[k - 1], ys[k - 1])
+            seg.quadTo((xs[k - 1] + xs[k]) / 2, (ys[k - 1] + ys[k]) / 2 - 190, xs[k], ys[k])
+            c.drawPath(partial_path(seg, q), paint(pal["route"], 0.85 * a, stroke=11))
+        for k, (cx, cy, item) in enumerate(zip(xs, ys, items)):
+            p = self._pop(item, 0.45)
+            if p <= 0:
+                continue
+            e = ease_out_back(p)
+            c.drawCircle(cx, cy, 70 * e, paint(pal["glow"], 0.30 * a * p, blur=26))
+            c.drawCircle(cx, cy, 36 * e, paint(pal["mark"], a * p, stroke=10))
+            c.drawCircle(cx, cy, 14 * e, paint((250, 225, 170), a * p))
+            above = k % 2 == 0
+            self._txt(c, item["label"], cx, cy + (-190 if above else 260), 110, "label", self.INK,
+                      a * p, 520)
+
+    def _draw_steps(self, c, u, a):
+        pal, items = self.pal, self.items
+        n = len(items)
+        xs = [0.0] if n == 1 else [-1050 + k * 2100 / (n - 1) for k in range(n)]
+        row_y = -170
+        for k in range(1, n):
+            q = ease_out_cubic(ramp(self._t, items[k]["reveal"] - 0.4, 0.5))
+            if q > 0:
+                c.drawLine(xs[k - 1] + 100, row_y, xs[k - 1] + 100 + (xs[k] - xs[k - 1] - 200) * q,
+                           row_y, paint(pal["line"], 0.7 * a, stroke=9))
+        for k, (cx, item) in enumerate(zip(xs, items)):
+            p = self._pop(item, 0.45)
+            if p <= 0:
+                continue
+            e = ease_out_back(p)
+            c.drawCircle(cx, row_y, 96 * e, paint(pal["deep"], 0.97 * a * p))
+            c.drawCircle(cx, row_y, 96 * e, paint(pal["warm"], 0.95 * a * p, stroke=9))
+            self._txt(c, str(k + 1), cx, row_y + 48, 140, "cond", self.INK, a * p, 120)
+            width = 2100 / max(1, n - 1) * 0.9 if n > 1 else 1000
+            self._block(c, item["label"], cx, row_y + 250, 92 if n > 3 else 104, self.INK, a * p,
+                        min(500.0, width), max_lines=3)
+
 
 # ---------------------------------------------------------------- film
 class Film:

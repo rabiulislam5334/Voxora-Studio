@@ -235,3 +235,114 @@ def test_real_ffmpeg_flags_only_sustained_blank_light_frames(real_ffmpeg, tmp_pa
     else:
         assert result.washed_out_intervals == 0
         assert result.max_washed_out_duration_s == 0.0
+
+
+# ---------------------------------------------------------------------------
+# VXP-10: the Film's intentional fade-in/out must not trip the black gate
+# ---------------------------------------------------------------------------
+from types import SimpleNamespace  # noqa: E402
+
+from app.audio.visual_qc import (  # noqa: E402
+    EDGE_TOLERANCE_SECONDS,
+    MAX_EDGE_FADE_SECONDS,
+    MAX_START_FADE_SECONDS,
+    sustained_black_seconds,
+)
+
+_BLACK_TEXT = (
+    "[blackdetect @ 0x1] black_start:52.8 black_end:54.2 black_duration:1.4\n"
+    "[blackdetect @ 0x1] black_start:0 black_end:0.6 black_duration:0.6"
+)
+
+
+def _info(*spans):
+    return SimpleNamespace(
+        black_spans=tuple(spans),
+        black_intervals=len(spans),
+        max_black_duration_s=max((b - a for a, b in spans), default=0.0),
+    )
+
+
+def test_blackdetect_spans_are_parsed_with_positions():
+    result = parse_visual_anomaly_output(_BLACK_TEXT)
+    assert result.black_spans == ((52.8, 54.2), (0.0, 0.6))
+    assert result.black_intervals == 2 and result.max_black_duration_s == 1.4
+
+
+def test_end_fade_to_black_up_to_the_limit_is_not_a_defect():
+    assert sustained_black_seconds(_info((52.8, 54.2)), 54.2) == 0.0
+    assert sustained_black_seconds(_info((54.2 - MAX_EDGE_FADE_SECONDS, 54.2)), 54.2) == 0.0
+
+
+def test_start_fade_in_from_black_is_not_a_defect():
+    assert sustained_black_seconds(_info((0.0, 0.9)), 54.2) == 0.0
+    assert sustained_black_seconds(_info((EDGE_TOLERANCE_SECONDS, 1.0)), 54.2) == 0.0
+
+
+def test_interior_black_is_still_a_defect_even_when_an_end_fade_is_present():
+    longest = sustained_black_seconds(_info((20.0, 21.1), (52.8, 54.2)), 54.2)
+    assert longest == pytest.approx(1.1)
+
+
+def test_edge_black_longer_than_the_fade_limit_is_still_a_defect():
+    assert sustained_black_seconds(_info((50.0, 54.2)), 54.2) == pytest.approx(4.2)
+    assert sustained_black_seconds(_info((0.0, 3.0)), 54.2) == pytest.approx(3.0)
+
+
+def test_black_that_merely_ends_near_but_not_at_the_edge_is_not_exempt():
+    # ends 0.5 s before the end of the video: not the closing fade.
+    assert sustained_black_seconds(_info((52.0, 53.7)), 54.2) == pytest.approx(1.7)
+
+
+def test_black_start_longer_than_the_engines_fade_in_is_a_defect():
+    # fade-in is 0.9 s; a first scene stuck black for 2.4 s must not pass as a fade.
+    assert MAX_START_FADE_SECONDS < MAX_EDGE_FADE_SECONDS
+    assert sustained_black_seconds(_info((0.0, 1.2)), 54.2) == 0.0
+    assert sustained_black_seconds(_info((0.0, 2.4)), 54.2) == pytest.approx(2.4)
+    assert sustained_black_seconds(_info((0.1, 1.5)), 54.2) == pytest.approx(1.4)
+
+
+def test_a_video_that_is_black_from_start_to_end_is_always_a_defect():
+    assert sustained_black_seconds(_info((0.0, 2.0)), 2.0) == pytest.approx(2.0)
+    assert sustained_black_seconds(_info((0.0, 1.1)), 1.1) == pytest.approx(1.1)
+    assert sustained_black_seconds(_info((0.05, 2.45)), 2.5) == pytest.approx(2.4)
+
+
+def test_unparsed_black_intervals_fall_back_to_the_strict_rule():
+    # 2 intervals detected but only 1 span parsed: do not silently ignore the other.
+    gap = SimpleNamespace(black_spans=((52.8, 54.2),), black_intervals=2, max_black_duration_s=1.4)
+    assert sustained_black_seconds(gap, 54.2) == pytest.approx(1.4)
+
+
+def test_results_without_span_positions_keep_the_original_rule():
+    legacy = SimpleNamespace(max_black_duration_s=1.2)
+    assert sustained_black_seconds(legacy, 54.2) == 1.2
+    assert sustained_black_seconds(SimpleNamespace(), 54.2) == 0.0
+
+
+def _concat_clip(ffmpeg, path, parts):
+    """parts: [(colour, seconds)] concatenated into one clip."""
+    inputs, labels = [], []
+    for k, (colour, seconds) in enumerate(parts):
+        inputs += ["-f", "lavfi", "-i", f"color=c={colour}:s=160x90:r=10:d={seconds}"]
+        labels.append(f"[{k}:v]")
+    graph = "".join(labels) + f"concat=n={len(parts)}:v=1:a=0,format=yuv420p[v]"
+    subprocess.run([str(ffmpeg.require()), "-v", "error", "-y", *inputs,
+                    "-filter_complex", graph, "-map", "[v]", str(path)], check=True)
+    return path
+
+
+def test_real_ffmpeg_end_fade_is_exempt_but_interior_black_is_not(real_ffmpeg, tmp_path):
+    body = "0x303060"
+    tail = _concat_clip(real_ffmpeg, tmp_path / "tail.mp4", [(body, 4), ("black", 1.5)])
+    result = inspect_visual_anomalies(real_ffmpeg, tail)
+    assert result.black_intervals == 1 and result.max_black_duration_s > 1.0
+    assert sustained_black_seconds(result, 5.5) == 0.0
+
+    middle = _concat_clip(real_ffmpeg, tmp_path / "middle.mp4",
+                          [(body, 2), ("black", 1.5), (body, 2)])
+    result = inspect_visual_anomalies(real_ffmpeg, middle)
+    assert sustained_black_seconds(result, 5.5) > 0.75
+
+    head = _concat_clip(real_ffmpeg, tmp_path / "head.mp4", [("black", 0.9), (body, 4)])
+    assert sustained_black_seconds(inspect_visual_anomalies(real_ffmpeg, head), 4.9) == 0.0

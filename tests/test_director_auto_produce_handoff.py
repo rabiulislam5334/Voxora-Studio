@@ -78,6 +78,13 @@ def test_handoff_preserves_exact_director_visual_subject_for_fallback_routing():
     assert shots[0].subject == "Voyager 1"
 
 
+def test_handoff_forwards_the_exact_director_visual_subject_for_script_scenes():
+    script, source, plan, doc = _fixture()
+    shots = build_cinematic_skill_handoff(plan, **_args(script, source, doc))
+    assert [s.visual_subject for s in shots] == [s.visual_subject for s in plan.shots]
+    assert any(s.visual_subject for s in shots)  # the fixture's Director did name a subject
+
+
 def test_handoff_requires_explicit_approval():
     script, source, plan, doc = _fixture()
     args = _args(script, source, doc)

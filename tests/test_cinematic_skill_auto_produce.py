@@ -629,3 +629,57 @@ def test_black_gate_still_applies_alongside_the_new_washed_out_gate(tmp_path, mo
     with pytest.raises(CinematicSkillAutoProduceError, match="sustained black interval"):
         run()
     assert not destination.exists()
+
+
+def test_muxer_accepts_the_films_intentional_end_fade_to_black(tmp_path, monkeypatch):
+    # 8.0 s video; black from 6.6 s to the end is the engine's closing fade.
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_black_duration_s=1.4, black_spans=((6.6, 8.0),),
+    ))
+    run()
+    assert destination.read_bytes() == b"muxed"
+
+
+def test_muxer_accepts_start_fade_in_and_end_fade_together(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_black_duration_s=1.4, black_spans=((0.0, 0.8), (6.6, 8.0)),
+    ))
+    run()
+    assert destination.exists()
+
+
+def test_muxer_still_rejects_interior_black_even_with_an_end_fade(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_black_duration_s=1.4, black_spans=((3.0, 4.2), (6.6, 8.0)),
+    ))
+    with pytest.raises(CinematicSkillAutoProduceError, match=r"sustained black interval \(1\.20s\)"):
+        run()
+    assert not destination.exists()
+    assert not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_muxer_rejects_an_over_long_closing_black(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_black_duration_s=4.0, black_spans=((4.0, 8.0),),
+    ))
+    with pytest.raises(CinematicSkillAutoProduceError, match="sustained black interval"):
+        run()
+    assert not destination.exists()
+
+
+def test_muxer_rejects_a_black_opening_longer_than_the_fade_in(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_black_duration_s=2.4, black_spans=((0.0, 2.4),),
+    ))
+    with pytest.raises(CinematicSkillAutoProduceError, match=r"sustained black interval \(2\.40s\)"):
+        run()
+    assert not destination.exists()
+
+
+def test_muxer_rejects_a_video_that_is_black_from_start_to_end(tmp_path, monkeypatch):
+    run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
+        max_black_duration_s=8.0, black_spans=((0.0, 8.0),),
+    ))
+    with pytest.raises(CinematicSkillAutoProduceError, match="sustained black interval"):
+        run()
+    assert not destination.exists() and not list(tmp_path.glob("*.part.mp4"))

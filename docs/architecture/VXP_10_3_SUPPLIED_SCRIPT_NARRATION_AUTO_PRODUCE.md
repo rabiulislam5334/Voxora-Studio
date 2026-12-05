@@ -45,7 +45,7 @@ Regression render `test3.mp4` showed 12.0 s (27%) of blank, washed-out board fra
 ### Known limitations
 
 - Scene transitions are hard cuts; motifs are generic abstract graphics, not script-specific illustrations, and several scenes with the same motif look alike.
-- The engine's 2.2 s global fade-out to black can itself exceed the 0.75 s black gate depending on the final scene. This is pre-existing (observed on `origin/main` as well) and unchanged here.
+- The engine's 2.2 s global fade-out to black exceeded the 0.75 s black gate in real renders (observed on `origin/main` and, after #162, on a real 720p render). The edge-fade rule in "Script-content scenes" below resolves this without exempting interior black.
 - The washed-out rule would also flag a plain light slide with no dark content; Film output is not expected to contain one. A single run shorter than 0.75 s (for example test3's 0.6 s run) does not trigger rejection.
 - Detection is pixel statistics, not semantic QC: it does not detect wrong, repeated-but-valid or missing-provenance visuals.
 - Non-Latin scripts get no on-screen label.
@@ -73,3 +73,64 @@ Regression render `test3.mp4` showed 12.0 s (27%) of blank, washed-out board fra
 - Voyager 1/2, spacecraft, space probe and interstellar probe subjects select a dedicated animated deep-space probe schematic rather than a generic orbit/network/wave motif.
 - The schematic uses a simplified high-gain dish, equipment bus, instrument boom and RTG cues, with restrained motion. It is explicitly labelled ILLUSTRATIVE; it is not a scale-accurate reconstruction or documentary evidence.
 - This is a narrow script-specific fallback improvement. It does not add photo recognition, web search, real footage acquisition, character animation, or complete VXP-10.
+
+## Script-content scenes (VXP-10.13 first slice)
+
+Branch `feat/vxp10-script-specific-scene-rendering`. CI for the branch is pending and nothing here has been verified on the target Windows PC.
+
+### Problem
+
+When no verified still or layer group exists for a Director shot (the normal $0 case), the Film drew one of six generic abstract motifs. The Director's `map`/`timeline`/`diagram` intent only selected which abstract motif was drawn; the line's own years, numbers and names never reached the screen.
+
+### Design
+
+1. **`app/universal/script_scene_content.py`** (pure, deterministic, no dependencies). `extract_scene_content(text, intent=, subject=)` returns `None` or a layout plus items:
+   - `timeline`: two or more distinct years or decades, shown chronologically with the line's own words as context (a single year becomes a non-counting stat).
+   - `stats`: up to three quantities (digits, spelled-out numbers such as "one hundred sixty five", scales such as "2 billion", `%`/"percent", currency, rate units such as "miles per hour"), each with its unit or leading words as the label.
+   - `compare`: two or three quantities with the identical unit phrase and a max/min ratio of at most 25, drawn as proportional bars. Different units, equal values or larger ratios fall back to `stats`.
+   - `steps`: two or more clause-initial ordinal markers ("first", "then", "finally", "step N").
+   - `terms` (diagram/evidence shots only) and `journey` (map shots only): named terms found by capitalisation. The Director's `visual_subject` becomes the hub only when it is spoken in the line.
+   - Intent orders the preference: timeline shots prefer timeline then steps then stats; diagram shots prefer compare, steps, stats, terms; evidence shots prefer compare, stats, timeline, terms; other intents never produce `terms`/`journey`.
+   - Not extracted: the pronoun "one", digits that are part of a name ("Voyager 2"), four-digit quantities followed by a unit ("1500 miles" is not a year), non-Latin text (the renderer's fonts have no such glyphs).
+   - Every label and value is copied from the line. Nothing is looked up, inferred or invented.
+2. **`engine.ScriptScene`** subclasses `ProceduralScene` (same 5400-unit backdrop, accents, ILLUSTRATIVE marker and spacing) and draws the six layouts with auto-fitted text and per-item reveal times. Numbers count up (never years), percent values draw a progress bar, bar heights are proportional to the supplied values.
+3. **Builder routing** (`CinematicSkillFilmBuilder(script_scenes=True)`): the procedural branch uses `ScriptScene` when content is extracted, else the unchanged abstract motif. Camera keys, scene windows (hold through pauses, lead-in covered) and spacing are identical for both. Engines without `ScriptScene` and `script_scenes=False` keep the previous behaviour. `CinematicSkillShot.visual_subject` is a new defaulted field; the Director handoff forwards the exact `visual_subject`.
+4. **Reveal timing.** An item appears at the measured start of its exact spoken token (`narration_doc.W`) when Stable-ts word alignment exists. Without it there is no interpolated word timing: items use an explicit, evenly spaced schedule inside the line.
+5. **Black-frame gate** (`app/audio/visual_qc.py`, used by the existing mux gate before `os.replace`). `blackdetect` spans are now parsed with positions. A black span is exempt only when it is the Film's own fade: touching the start for at most 1.2 s (engine fade-in 0.9 s) or touching the end for at most 2.5 s (fade-out 2.2 s), and not covering the whole video. Interior black, longer edge black, a video black from start to end, or a result with fewer parsed spans than detected intervals are still rejected (the last case falls back to the strict original rule). Results without span positions keep the original rule.
+
+### Real end-to-end evidence
+
+Run in the development sandbox (not the target PC) through the real `CinematicSkillAutoProduceWorkflow`: a real `ProductionDirector` plan, handoff, `CinematicSkillFilmBuilder`, Skia renderer, FFmpeg and the supplied-narration mux. Input: a nine-line English script spoken by espeak-ng with 0.5 s lead-in, 0.6-1.4 s pauses and 1.2 s tail silence. Only the aligner was a test double (measured line times, word times estimated by character share), because Stable-ts and a Whisper model cannot run in the sandbox, and the asset library was empty so every shot used the procedural path.
+
+Measured output of the final run (development sandbox CPU, Ubuntu, FFmpeg 6.1.1):
+
+| Property | Value |
+|---|---|
+| Container / video | MP4, H.264 High, yuv420p, 1280x720, 24 fps CFR, 1299 frames |
+| Audio | AAC LC, 22.05 kHz mono, 1167 packets |
+| Duration | 54.125 s (supplied narration 54.12 s) |
+| Size / bitrate | 58,359,626 bytes, about 8.6 Mbit/s |
+| SHA-256 | `1ce75e7aa4426d51a7ec0e2e27c0351a6e520f10051b962fe771ac433ce1fff3` |
+| Wall time | 553.7 s (about 2.3 fps rendered). A sandbox figure, not a PC benchmark |
+| Audio fidelity | Supplied narration decoded and cross-correlated with the MP4 audio: peak at lag 0 samples, correlation 0.9998, 35 dB SNR (AAC-limited) |
+| QC | washed-out frames 0, freeze 0, one black span 52.71-54.08 s (the closing fade, exempt), sustained black after the edge rule 0.0 s |
+
+Scene routing for the nine lines: five script-specific scenes (stats "165 years", timeline 1846/1989, comparison Triton 2,700 vs Pluto 2,376 kilometers wide, three-step sequence, stats "1,200 miles per hour" and "9 times faster") and four abstract scenes (lines without extractable structure). An earlier 720p render of the same script exposed a unit-truncation bug ("1,200 miles" for "miles per hour"), which was fixed and covered by a regression test before this final run.
+
+Not verified: Stable-ts word alignment (so reveal times in this run came from estimated word cues), Windows PC execution, PC speed, any CI result.
+
+### Verification
+
+- `tests/test_script_scene_content.py`: extraction rules, negatives, regressions (percent/currency kept, "The 2 planets", explicit steps, sentence-initial names, rate units), determinism and copy-only-from-the-line.
+- `tests/test_cinematic_skill_script_scenes.py`: routing, intent gating, measured versus scheduled reveals, camera/window parity with the abstract fallback, compatibility switches.
+- `tests/test_cinematic_skill_script_scene_render.py` (requires skia-python/numpy; skipped without them): every layout hidden before reveal, no clipping at the tightest camera zoom (1.22), proportional bar heights, count-up text captured from the renderer, no washed-out frames on the light `studio` board.
+- `tests/test_visual_qc.py` and `tests/test_cinematic_skill_auto_produce.py`: edge-fade rules and mux acceptance/rejection, including real FFmpeg clips.
+- The tests were mutation-checked: re-introducing each defect (and the two weak spots found while writing them) fails at least one test.
+
+### Known limitations
+
+- Extraction is lexical, English-only and Latin-script only; it is not semantic understanding and will miss or mis-segment unusual phrasing.
+- `terms` and `journey` are mention-order schematics, not geographic maps or verified relationships. The vendored `GeoMap` needs prepared geodata and is not wired.
+- Lines with no extractable structure, non-Latin scripts and atmospheric shots still receive abstract graphics, including a generic planet for lines such as "Neptune is the farthest planet from the Sun". This slice is 2D code-drawn infographics only; 2.5D, 3D, 4D and Hybrid capabilities are unchanged and not part of it.
+- The Director's segmentation splits multi-sentence lines into per-sentence units. This was observed in the test harness (11 shots for 9 lines); whether the application's aligner is affected was not verified.
+- Transitions are hard cuts. The render speed above is a sandbox CPU figure, not a Windows PC benchmark.

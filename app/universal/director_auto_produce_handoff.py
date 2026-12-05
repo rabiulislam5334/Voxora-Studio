@@ -167,6 +167,7 @@ def build_cinematic_skill_handoff(
             camera_preset=_INTENT_CAMERA_PRESET[shot.intent],
             scene_motion=scene_motion,
             procedural_theme=shot.intent.value,
+            visual_subject=shot.visual_subject,
             # Script-derived caption; the generic shot type is only a fallback
             # for blank or non-Latin lines (the fallback font has no such glyphs).
             subject=(
