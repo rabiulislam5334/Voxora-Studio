@@ -1,8 +1,8 @@
 # Voxora Studio — Master Product Plan & Delivery Registry
 
-> Status: Active planning baseline (PR #119 merged; VXP-00 registry reconciliation in progress)
+> Status: Active planning baseline (registry reconciled against `main` at `1911f94` — PRs #80–#173 — on 2026-12-05; VXP-00.4/00.5 close-out PR)
 > Canonical location: docs/PLANNING/README.md
-> Last reconciled: 2026-11-21
+> Last reconciled: 2026-12-05 (previously 2026-11-21). Change control: [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md)
 
 ## 0. Non-negotiable product identity and outcome
 
@@ -109,6 +109,10 @@ One local-first desktop application; one Universal Core; specialized production 
 
 Principles: no duplicated shared infrastructure; deterministic and reproducible core behavior; local-first and low-memory operation; provider capability checks; backward-compatible .voxora files; preview/final-render parity; truthful completion reporting; every implementation phase maps to this plan and the Master Specification.
 
+### Permanent visual capabilities (CR-0.4-01, D1 — APPROVED 2026-12-05)
+
+**2D, 2.5D, 3D, 4D (time-based, i.e. time-evolving 3D) and Hybrid are permanent first-class architectural capabilities.** Individual rendering adapters may be unavailable or optional on specific hardware; that does not make the underlying capability optional. Channel profiles decide which visual production style each scene needs; no channel is forced into one dimension or one universal template. Mandatory for every dimension: (1) capability declarations; (2) Production Director routing; (3) explicit unsupported-capability diagnostics with a profile-compatible fallback — never silent substitution or fake success; (4) profile-aware scene selection. Hardware gates are unchanged: no promise of heavy 3D, 4D or local video diffusion on the baseline PC. This records the requirement only; implementation status per dimension is in [IMPLEMENTATION_TRACEABILITY_AUDIT.md](./IMPLEMENTATION_TRACEABILITY_AUDIT.md) §8 and no dimension is claimed complete.
+
 ## 2. Master Specification structure — inventory distinction
 
 The recovered Rev 0.4 Master Specification defines:
@@ -170,8 +174,8 @@ R-stage IDs remain those of the Master Specification. **VXP IDs** are proposed s
 | 00.1 | Recover Rev 0.3/0.4, R-1…R-13, SC/TS decisions | PARTIAL — Rev 0.4 recovered |
 | 00.2 | Transcribe exact 29 Modular Systems | DEFERRED — product owner confirmed not required for active product delivery (2026-11-21) |
 | 00.3 | Establish phase/PR/completion registry | IN PROGRESS — this document |
-| 00.4 | Map merged PRs to requirements, tests and remaining gaps | PARTIAL — PR #80–114 feature-group mapping |
-| 00.5 | Freeze duplicate-work/change-control rules | PLANNED |
+| 00.4 | Map merged PRs to requirements, tests and remaining gaps | PARTIAL — PRs #80–#173 mapped to merge commits, tests and CI evidence in §5.1a; T-01…T-73 and PC-1…PC-13 reconciled against Rev 0.4 in traceability §8 (close-out PR 2026-12-05). Not DONE: PRs #117, #122, #126, #132, #139, #143, #145, #152, #154, #155 UNVERIFIED; per-PR CI for most rows not independently verified; D3–D5 undecided |
+| 00.5 | Freeze duplicate-work/change-control rules | PARTIAL — [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md) records Rev 0.4 provenance, CR-0.4-01 (D1) and CR-0.4-02 (D2) APPROVED, and CR-0.4-03…05 (D3–D5) PROPOSED only; §7 rules unchanged |
 
 Historical inventory deferral: do not spend further work recovering the 29 Modular Systems list unless the product owner explicitly reopens it. This historical transcription is not a dependency for active VXP product delivery.
 
@@ -363,13 +367,13 @@ This is the main automation milestone. It integrates existing engines; it must n
 
 **Scene coverage and washed-out-frame QC (PR #162 merged into main as `68056d0`; PC visual review NOT STARTED):** The regression render `test3.mp4` contained 12.0 s (27%) of blank washed-out board frames in 9 runs (longest 2.0 s) that passed the existing black/freeze QC. Root causes, reproduced with the real Skia engine: (1) Film items covered only each line's own start–end window, so narration pauses and lead-in silence exposed the light board while the camera drifted toward the next scene; (2) the no-plan path keyed the camera only at line starts, so it glided off the scene for the whole line (49% of sampled instants washed out under the default `studio` look); (3) procedural backdrops did not cover zoom ≤ 0.92 plus pan; (4) the on-frame label was the generic Director `shot_type` and only three motif families existed. Fixes: scenes and camera now hold from their own start until the next line starts (and from t=0 for the first scene); scenes sit 6000 world units apart with enlarged 5400-wide backdrops; six procedural motifs (orbit, route, network, bars, rings, wave) and three accent palettes are chosen deterministically from the Director intent plus script keywords and never repeat the previous scene's motif; the on-screen label is an excerpt of the spoken line (omitted for non-Latin text because the fallback font lacks those glyphs). `app/audio/visual_qc.py` now also detects sustained washed-out frames in the same FFmpeg pass (`signalstats` at 5 fps; 10th-percentile luma ≥ 100 and mean saturation ≤ 3, longer than 0.75 s), and the existing Supplied-Narration mux gate rejects such output on the temporary file before the final `os.replace`, so no invalid or partial MP4 is published and existing files are never overwritten. Thresholds were calibrated against `test3.mp4` (all 9 runs detected; no content frame above YLOW 98) and checked against dark, mid-grey, saturated-bright, black and high-contrast clips. Motif choice is cosmetic variety inside the Director's intent, not semantic understanding; the abstract motifs carry no factual data. Not addressed: scene transitions remain hard cuts, motifs are still generic abstract graphics rather than script-specific illustrations, the engine's 2.2 s global fade-out could exceed the 0.75 s black gate depending on the final scene (a real 720p render was rejected for this after #162; resolved by the edge-fade rule recorded under "Script-content scenes" below), and a plain light slide with no dark content would also be flagged (Film output is not expected to contain one). The real-engine regression tests require the optional skia-python/numpy runtime and are skipped in CI. See [VXP-10.3 notes](../architecture/VXP_10_3_SUPPLIED_SCRIPT_NARRATION_AUTO_PRODUCE.md).
 
-**Script-content scenes (VXP-10.13 first slice; branch `feat/vxp10-script-specific-scene-rendering`; CI pending; PC verification NOT STARTED):** For shots with no verified still, the Film previously drew one of six generic abstract motifs that carried none of the script's content; the Director intent only chose which abstract motif. `app/universal/script_scene_content.py` now extracts each line's own years, quantities, same-unit comparisons, ordinal steps and named terms (deterministic, local, dependency-free, Latin-script English only) and `engine.ScriptScene` draws them as a timeline, stats, proportional bar comparison, concept diagram, journey chain or step flow on the existing backdrop. Every label and value is copied from the line; bar heights are proportional to the extracted values only; comparisons are refused for different units or scale ratios above 25; concept diagrams are only built for diagram/evidence shots and journey chains only for map shots, so atmospheric shots stay atmospheric. Items appear on the measured start of the exact spoken word when Stable-ts word alignment exists; without it they use an explicit even schedule (no interpolated word times). Verified stills and layer groups still win; lines with no extractable structure keep the abstract fallback. The black-frame gate now ignores only the Film's own fade-in (black touching the start, up to 1.2 s) and fade-out (touching the end, up to 2.5 s); interior black, longer edge black, a fully black video, or an unparsed black interval are still rejected. Evidence: unit, builder-routing, real-engine and QC tests (mutation-checked) and one real end-to-end 720p render recorded in the VXP-10.3 architecture note. Not done: 2.5D/3D/4D/Hybrid are not part of this slice (unchanged, not removed); concept and journey layouts are mention-order schematics, not maps (no geodata); extraction is lexical, not semantic; non-Latin scripts and lines without structure still get abstract graphics (including a generic planet for lines such as "Neptune is the farthest planet"); transitions remain hard cuts; no target-PC benchmark. See [VXP-10.3 notes](../architecture/VXP_10_3_SUPPLIED_SCRIPT_NARRATION_AUTO_PRODUCE.md).
+**Script-content scenes (VXP-10.13 first slice; merged as PR #173, commit `1911f94`, 2026-12-05; CI not independently verified in the 2026-12-05 reconciliation; PC verification NOT STARTED):** For shots with no verified still, the Film previously drew one of six generic abstract motifs that carried none of the script's content; the Director intent only chose which abstract motif. `app/universal/script_scene_content.py` now extracts each line's own years, quantities, same-unit comparisons, ordinal steps and named terms (deterministic, local, dependency-free, Latin-script English only) and `engine.ScriptScene` draws them as a timeline, stats, proportional bar comparison, concept diagram, journey chain or step flow on the existing backdrop. Every label and value is copied from the line; bar heights are proportional to the extracted values only; comparisons are refused for different units or scale ratios above 25; concept diagrams are only built for diagram/evidence shots and journey chains only for map shots, so atmospheric shots stay atmospheric. Items appear on the measured start of the exact spoken word when Stable-ts word alignment exists; without it they use an explicit even schedule (no interpolated word times). Verified stills and layer groups still win; lines with no extractable structure keep the abstract fallback. The black-frame gate now ignores only the Film's own fade-in (black touching the start, up to 1.2 s) and fade-out (touching the end, up to 2.5 s); interior black, longer edge black, a fully black video, or an unparsed black interval are still rejected. Evidence: unit, builder-routing, real-engine and QC tests (mutation-checked) and one real end-to-end 720p render recorded in the VXP-10.3 architecture note. Not done: 2.5D/3D/4D/Hybrid are not part of this slice (unchanged, not removed); concept and journey layouts are mention-order schematics, not maps (no geodata); extraction is lexical, not semantic; non-Latin scripts and lines without structure still get abstract graphics (including a generic planet for lines such as "Neptune is the farthest planet"); transitions remain hard cuts; no target-PC benchmark. See [VXP-10.3 notes](../architecture/VXP_10_3_SUPPLIED_SCRIPT_NARRATION_AUTO_PRODUCE.md).
 
 **Supplied-narration Auto Produce UI (PR #124 merged; CI VERIFIED, local regression suite passed):** a dedicated Auto Produce workspace now exists alongside the legacy TTS-first Produce workflow. It reads the current project script and applied profile snapshot, accepts a user-supplied narration file, derives a deterministic Director plan for explicit approval, resolves eligible local library images by default, and invokes the supplied-audio workflow through the existing AsyncBridge/cancellation path. Output is rendered to a staging MP4 and replaces an existing target only after successful completion. This UI-to-service bridge does not by itself satisfy full VXP-10 acceptance. Stable-ts alignment and Cinematic Skill remain optional local runtime dependencies; captions, sound design, full visual QC (black, freeze and washed-out frame detection exist; provenance, missing-media and semantic coverage QC do not), stock acquisition, full 2D/2.5D/3D/4D/Hybrid production and target-PC end-to-end acceptance remain open.
 
 **Generate Video acceptance:** with a matching script + supplied narration audio + profile, and optionally a Claude visual-direction package, one user action produces a playable final MP4. The narration track is preserved as the primary voice track; visuals, scene changes, motion, captions and optional sound design align to its actual timing. Without an external prompt package, Voxora creates the scene/shot prompts itself. No manual timeline editing or per-scene asset attachment is required. Missing providers/assets yield explicit profile-compatible fallback or actionable errors, never fake success.
 
-**Director still-image camera choreography (PR candidate):** The existing `SceneMotion` camera adapter now emits an intent-specific establish → motivated middle move → settle path for each Director shot, with the middle beat adjusted by explicit Director action cues (for example route tracing, chronology, evidence detail, or environment reveal). It reuses the existing camera spline and preserves measured narration timing. This is controlled 2D camera motion over a still, not depth-aware 2.5D parallax, generated video, or character animation; CI and target-PC visual acceptance remain pending.
+**Director still-image camera choreography (merged as PR #169, `d6b0f3b`; CI not independently verified):** The existing `SceneMotion` camera adapter now emits an intent-specific establish → motivated middle move → settle path for each Director shot, with the middle beat adjusted by explicit Director action cues (for example route tracing, chronology, evidence detail, or environment reveal). It reuses the existing camera spline and preserves measured narration timing. This is controlled 2D camera motion over a still, not depth-aware 2.5D parallax, generated video, or character animation; CI and target-PC visual acceptance remain pending.
 
 ### VXP-11 — Hybrid media, documentary, cartoon and specialized workflows (R-8/R-9/R-10)
 
@@ -398,6 +402,8 @@ All these workflows reuse the same Core and render/audio systems; they are not s
 12.6 UI toolkit prototype/decision if Tkinter becomes a bottleneck.
 
 **Explicit product boundary:** Voxora is an automated video generator, not a user-facing NLE. Internal tracks and composition data are implementation details. A full manual multitrack timeline editor, clip trim/split/move workflow, and manual assembly are not planned acceptance requirements. Auto Produce must create a finished MP4 without the user opening or editing a timeline. Optional review/corrections must never become a prerequisite.
+
+> **Change control — CR-0.4-02 (D2, APPROVED 2026-12-05; see [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md)):** the sentences above are retained as history and are refined as follows. R-5 and the timeline foundation **remain in the architecture and planning**. Manual timeline editing is never a prerequisite for Auto Produce, and R-5 stays deferred according to its dependencies (R-2a readiness, TS-05, TS-10 and the open UD items). Whether a user-facing timeline editor is built is decided by those dependencies, not by this boundary note.
 
 ### VXP-13 — Reliability, performance, security and distribution
 
@@ -531,9 +537,107 @@ This registry records delivered PR scope, not completion of the entire associate
 | #157 | Deterministic per-shot Director camera motion tracks | VXP-10.6 | Renderer-independent SceneMotion contract; Film/Auto Produce integration merged in later PRs (see the 10.6 update above) |
 | #161 | Animated procedural visual fallback (replaces default text cards; labelled ILLUSTRATIVE) | VXP-10 supporting integration | Merged into main; generic abstract motifs only; PC visual review NOT STARTED |
 | #162 | Scene/camera coverage through narration pauses, varied script-driven procedural motifs, washed-out-frame QC and mux gate | VXP-10 visual QC slice | Merged into main (`68056d0`); PC visual review NOT STARTED; see "Scene coverage and washed-out-frame QC" |
-| branch `feat/vxp10-script-specific-scene-rendering` | Script-content scenes (years, quantities, comparisons, steps, named terms drawn from the line) and edge-fade-aware black QC | VXP-10.13 first slice | PR not merged; CI pending; PC verification NOT STARTED; see "Script-content scenes" |
+| #173 | Script-content scenes (years, quantities, comparisons, steps, named terms drawn from the line) and edge-fade-aware black QC | VXP-10.13 first slice | Merged `1911f94`; real-render tests are skia-gated and skipped in CI; PC verification NOT STARTED; see "Script-content scenes" |
 
 **PR #110:** an earlier shared-project-session implementation remains open in the latest issue listing, while PR #111 is the merged canonical delivery. Treat #110 as superseded/duplicate pending explicit repository cleanup; do not implement or merge a second copy.
+
+### 5.1a Registry addendum — PRs #80–#173 reconciled against `main` at `1911f94` (2026-12-05)
+
+This addendum **extends** §5.1; earlier rows and their boundaries are preserved. Each row names the merge commit on `main`, the test files that commit touched, and the CI evidence actually obtained. "CI VERIFIED" appears only where a document or a GitHub check-run query supports it; **"not independently verified" means the merge commit's CI was not checked during this reconciliation (GitHub's unauthenticated API was rate-limited), not that it failed.** A merged PR is not a completed capability (§3). PC verification is NOT STARTED for every row.
+
+**Commit index, PRs #80–#115.** Where the commit subject carries no PR number, the mapping is inferred from the subject and the §5.1 description; those rows are marked.
+
+| PR | Commit(s) | Number on commit? |
+|---:|---|---|
+| #80 | `a7378b4`, `90fccd9` | inferred from subject |
+| #81 | `697a8e5` | inferred from subject |
+| #84 | `55106fd` | inferred from subject |
+| #85 | `faf9bb8` | inferred from subject |
+| #86 | `99423f6` | inferred from subject |
+| #87 | `c3442e8` | inferred from subject |
+| #88 | `ee4d55e` | inferred from subject |
+| #89 | `9cf3369` | inferred from subject |
+| #90 | `f066238` | inferred from subject |
+| #91 | `0492cc9` | yes |
+| #92 | `685645b` | inferred from subject |
+| #93 | `c87b2f0` | yes |
+| #94 | `e457fb0` | inferred from subject |
+| #95 | `fb7db1c` | yes |
+| #96 | `474bb68` | inferred from subject |
+| #97 | `6461658` | yes |
+| #98 | `8f97907` | yes |
+| #99 | `a6a820a` | yes |
+| #100 | `656c8fb` | yes |
+| #102 | `5e61c66` | yes |
+| #103 | `25a8f3a` | yes |
+| #104 | `c5a3be6` | yes |
+| #105 | `ce37c0e` | yes |
+| #106 | `3901915` | yes |
+| #107 | `60c1516` | yes |
+| #108 | `8a48355` | yes |
+| #109 | `706eddd` | yes |
+| #111 | `1f09a24` | yes |
+| #112 | `5e95e93` | yes |
+| #113 | `185ee88` | yes |
+| #114 | `d0a2a9e` | yes |
+| #115 | `d451485` | inferred from subject |
+
+**PRs #116–#173 with a numbered or README-attributed merge commit:**
+
+| PR | Commit | Delivered scope | Mapping | Test evidence | CI evidence | Boundary |
+|---:|---|---|---|---|---|---|
+| #116 | `ff8ccbd` | Implementation traceability audit (T-01…T-73 rows) | VXP-00.4 | docs only | n/a (docs) | Historical audit baseline `68129e8`; superseded by traceability §8 |
+| #118 | `cf40ef3` | Approved DirectorPlan → Auto Produce handoff | VXP-10 supporting | `tests/test_director_auto_produce_handoff.py` | not independently verified | Commit carries no PR number; #118 per README; follow-up commits `b441d71`, `f369f46` and revert chores `dacbf77`, `85ae9b1`, `5fecfc0`, `76aa957`, `c97f885` exist |
+| #119 | `93bd796` | Approved per-shot visual acquisition coordinator | VXP-10.5 | `tests/test_director_visual_acquisition.py` | CI VERIFIED (README/audit: head `d443e3f`, run 44881869648, Ubuntu+Windows) | Local assets or opt-in provider only |
+| #120 | `f33fb82` | Deterministic production timing fixtures across FFmpeg builds | VXP-09 test hygiene | `tests/conftest.py`, `tests/test_production_job.py` | not independently verified | Tests only |
+| #121 | `00b7316` | Registry reconciliation after Director acquisition | VXP-00.3 | docs only | n/a (docs) | Documentation |
+| #123 | `f1658ca` | Approved Director visuals rendered in Auto Produce | VXP-10.5/10.6 | `test_cinematic_skill_auto_produce.py`, `test_cinematic_skill_builder.py`, `test_director_auto_produce_handoff.py` | not independently verified | No Project binding persisted |
+| #124 | `7d2dd8e` | Supplied-narration Auto Produce workspace (UI) | VXP-10.9 (partial) | `test_studio_ui.py`, `test_supplied_narration_input.py` | CI VERIFIED per README | Not full VXP-10 acceptance |
+| #125 | `6bb3881` | Sequential RenderGraph/orchestrator for Auto Produce | VXP-09 initial slice | `tests/test_render_orchestrator.py` | not independently verified | No cache/retry/resume/resource estimates; Auto Produce only |
+| #127 | `1937c5a` | External visual-direction package validation | VXP-10.2 | `tests/test_external_visual_direction.py` | CI VERIFIED per README | JSON DirectorPlan interchange only; proposal requires approval |
+| #128 | `8ed9a3d` | External plan wired into Auto Produce UI | VXP-10.2 | `tests/test_auto_produce_plan.py` | not independently verified | No Claude-specific generator |
+| #129 | `7d1bcc2` | Director intents → cinematic camera choreography | VXP-10.6 | `test_cinematic_skill_builder.py`, `test_director_auto_produce_handoff.py` | not independently verified | 2D camera only |
+| #130 | `ea1444a` | VXP-06 motion framework decision matrix | VXP-06.2 | docs only | n/a (docs) | No winner declared |
+| #131 | `19c7b43` | VXP-06 motion candidate licence gates | VXP-06.2 | docs only | n/a (docs) | Audit |
+| #133 | `51fa0e6` | HyperFrames 0.9.46 source provenance | VXP-06.2 | docs only | n/a (docs) | Audit |
+| #134 | `938c874` | HyperFrames runtime privacy and font assets | VXP-06.2 | docs only | n/a (docs) | Audit |
+| #135 | `d6415ef` | HyperFrames npm provenance and font lock | VXP-06.2 | docs only | n/a (docs) | Audit |
+| #136 | `1ac749d` | HyperFrames browser/local runtime closure | VXP-06.2 | docs only | n/a (docs) | Audit |
+| #137 | `046aa15` | HyperFrames font notices and registry evidence | VXP-06.2 | docs only | n/a (docs) | Audit |
+| #140 | `5f31644` | Motion framework decision evidence reconciliation | VXP-06.2 | docs only | n/a (docs) | TS-02 still open |
+| #141 | `ee007e2` | HyperFrames evidence reconciliation on main | VXP-06.2 | docs only | n/a (docs) | TS-02 still open |
+| #142 | `e51d292` | HyperFrames font notice closure gate | VXP-06.3 (blocked) | docs only | n/a (docs) | Gate remains BLOCKED |
+| #146 | `3e87f38` | Evidence shots as exhibit scenes | VXP-10.12 slice | `test_cinematic_skill_builder.py`, `test_director_auto_produce_handoff.py` | not independently verified | Stylised, not verified evidence |
+| #147 | `5729aaa` | Preserve evidence treatment after visual resolution | VXP-10 fix | `test_cinematic_skill_auto_produce.py` | not independently verified | Fix |
+| #148 | `eab55a4` | Map intent → dedicated map scene | VXP-10.12 slice | `test_cinematic_skill_builder.py`, `test_director_auto_produce_handoff.py` | not independently verified | Schematic; no geodata (TS-07 open) |
+| #149 | `d41e444` | Diagram intent → dedicated diagram scene | VXP-10.12 slice | as #148 | not independently verified | Schematic |
+| #150 | `a0b166f` | Timeline intent → dedicated timeline scene | VXP-10.12 slice | as #148 | not independently verified | Schematic |
+| #151 | `e3d5445` | Deterministic 2D walk-cycle rig adapter | VXP-08.12 / CE-2 sliver | `tests/test_character_animation.py` | not independently verified | Pre-layered art only; walk cycle only |
+| #153 | `d84b863` | Render character-action base visuals | VXP-10 fix | `test_cinematic_skill_builder.py` | not independently verified | Fix |
+| #156 | `63843a6` | Sustained black/frozen output detection | VXP-09.10 | `tests/test_visual_qc.py`, `test_cinematic_skill_auto_produce.py` | not independently verified | No semantic coverage QC |
+| #157 | `e537246` | Deterministic shot camera-motion adapter | VXP-10.6 | `tests/test_director_motion.py` | not independently verified | Renderer-independent SceneMotion |
+| #158 | `75c44fd` | Director SceneMotion applied to Film camera | VXP-10.6 | `test_cinematic_skill_builder.py`, `test_director_auto_produce_handoff.py` | CI VERIFIED per README | Commit carries no PR number; #158 per README |
+| #159 | `184138f` | Multi-keyframe camera motion preserved in Film | VXP-10.6 | `test_cinematic_skill_builder.py` | not independently verified | Camera only |
+| #160 | `ff49f2b` | Director element motion on Film visuals | VXP-10.6 | `test_cinematic_skill_builder.py` | CI VERIFIED per README | Single primary still; no multi-layer/anchors |
+| #161 | `facbebf` | Animated procedural visual fallback (ILLUSTRATIVE) | VXP-10 supporting | `test_cinematic_skill_auto_produce.py`, `test_cinematic_skill_builder.py` | not independently verified | Generic abstract; PC review NOT STARTED |
+| #162 | `68056d0` | Scene coverage, motif variety, washed-out-frame QC | VXP-10/09.10 | `test_cinematic_skill_scene_coverage.py` and others | not independently verified | Real-engine tests skia-gated (skipped in CI); PC review NOT STARTED |
+| #163 | `4bc5960` | Script-grounded visual subject hints | VXP-10 | `tests/test_production_director.py` | CI VERIFIED per README | Lexical hint, not verification |
+| #164 | `1d3fd04` | Exact-subject asset ranking | VXP-10.5 | `tests/test_director_visual_acquisition.py` | CI VERIFIED per README | Metadata matching only |
+| #165 | `98ace16` | Procedural fallback driven by exact subjects | VXP-10 | `test_cinematic_skill_scene_coverage.py`, `test_director_auto_produce_handoff.py` | not independently verified | Narrow subject treatments |
+| #166 | `1aae394` | Opt-in Wikimedia Commons still acquisition | VXP-10.5/11.2 foundation | `tests/test_wikimedia_commons.py` | CI VERIFIED per README | Stills only; network opt-in; not factual verification |
+| #167 | `3192a20` | Commons acquisition wired into Auto Produce | VXP-10.5 | `tests/test_director_visual_acquisition.py` | not independently verified | Disabled by default with consent dialog |
+| #168 | `931d6b0` | Per-shot `*.visual-sources.json` attribution manifest | VXP-10 / T-64 partial | `tests/test_visual_attribution_manifest.py` | not independently verified | Provenance evidence, not legal clearance |
+| #169 | `d6b0f3b` | Intent-aware still-image camera choreography | VXP-10.6 | `tests/test_director_motion.py` | not independently verified | 2D camera, not 2.5D |
+| #170 | `e7ce25f` | Layered 2.5D parallax motion adapter | VXP-06.9 / CE-3 ingredient | `tests/test_parallax_motion.py` | CI VERIFIED (check-runs on head `e7ce25f`: Ubuntu+Windows success, queried 2026-12-05) | Needs pre-separated layers; x/y only |
+| #171 | `b269fc4` | Layered parallax connected to Film builder | VXP-10.13 | `tests/test_cinematic_skill_builder.py` | CI VERIFIED per README | Only explicitly supplied layers |
+| #172 | `9c1d0fe` | Auto-discover verified visual layer groups | VXP-10.5 | `test_director_visual_acquisition.py`, `test_visual_attribution_manifest.py`, `test_cinematic_skill_auto_produce.py` | not independently verified | Nothing produces layer groups yet; no segmentation/depth |
+| #173 | `1911f94` | Script-specific scene rendering; edge-fade-aware black QC | VXP-10.13 first slice | `test_script_scene_content.py`, `test_cinematic_skill_script_scenes.py`, `test_visual_qc.py` (+ skia-gated `test_cinematic_skill_script_scene_render.py`) | not independently verified | Lexical, Latin-script English only; PC verification NOT STARTED |
+
+**Numbers with no merge commit on `main`.** #82, #83 and #101 are closed without merge (§5.1 history); #110 (open) is superseded by #111; #144 (open, "replace default Auto Produce cards with motion scenes") is superseded in effect by #161; #138 (open, Remotion licence audit docs) and #28 (open, Phase 2.0 reliability audit) are unmerged docs PRs. For #117, #122, #126, #132, #139, #143, #145, #152, #154, #155 no merge commit carrying the number was found on `main`; each is **UNVERIFIED** and is not counted as implementation evidence until checked on GitHub.
+
+**Commits on `main` without a PR number (since `68129e8`).** Implementation: `75c44fd` (Director SceneMotion → Film camera; README attributes it to #158), `9f8cf08` (composite layered character walk cycles), `45a12a9` (validate decoded frame sequence before publish), `950d9f8` (validate final narration duration), `1acf2b5` (opt-in local shot generation), `a5c5cab` and `49be73f` (Stable-ts per-line word-timing recovery and refinement), `cf40ef3`/`b441d71`/`f369f46` (Director handoff, README #118), `056c72f`/`071011a` (licence-eligibility test/doc). Housekeeping that removed files that had landed on `main` before their PR: `dacbf77`, `85ae9b1`, `5fecfc0`, `76aa957`, `c97f885`. Docs: `cf2c6c7` (TS-02 benchmark artifact audit). Unnumbered commits weaken PR-level traceability (§7.10); future work should land through numbered PRs.
+
+**Reconciliation findings recorded without silently changing any decision:** see [IMPLEMENTATION_TRACEABILITY_AUDIT.md](./IMPLEMENTATION_TRACEABILITY_AUDIT.md) §8 for the T-61–T-73 cross-reference, the PC-1…PC-13 status and the corrections to earlier audit statements.
 
 ### 5.2 Earlier foundations already present
 
@@ -561,7 +665,7 @@ Exact PR mapping for some older foundations still needs Git-history reconciliati
 - Final Motion Canvas/HyperFrames/Remotion selection and production adapter integration.
 - Full ElevenLabs-inspired expressive voice and sound design studio.
 - Full multitrack audio timeline, SFX/ambience/character vocals, smart cue placement, ducking and mastering.
-- Full user-facing NLE/manual multitrack editor (explicitly not a product goal); only optional production review/correction UX is in scope.
+- Full user-facing NLE/manual multitrack editor (not a product goal for Auto Produce; R-5 and the timeline foundation are retained in the architecture and remain deferred per their dependencies — CR-0.4-02); only optional production review/correction UX is in scope for the automated path.
 - Automated captions/subtitle workflow (script-first forced alignment, multilingual typography, SRT/VTT, burned-in rendering and QC).
 - Production-grade advanced animation grammar, reusable character rigs and full cinematic camera/motion direction.
 - Cinematic Skill audit/adaptation, upstream Skia engine, Voxora render adapter, exact timing bridge and deterministic narration-line-to-Film builder integrated; semantic shot planning, trusted alignment and target-PC acceptance remain open.
@@ -654,6 +758,8 @@ A phase is DONE only when:
 
 Do not divert into unrelated feature work while VXP-00 traceability and the next dependency decision are unresolved. The explicitly prioritized Production Director → visual-production integration is the active VXP-10 continuation; keep its source, tests and traceability synchronized. The historical 29-system transcription remains deferred unless the product owner reopens it.
 
+**Sequence update (2026-12-05).** Owner-approved order after the VXP-00.4/00.5 close-out: Phase B — Auto Produce script-first captions (VXP-02.6, 02.9, 10.15; SRT/VTT sidecars, no project schema change; burn-in only after FFmpeg libass and Bengali-font verification). Further candidates, each needing its own approval, in priority order: one target-PC Auto Produce benchmark record (§18.6 form); documentary content-class and unknown-licence flags in the sidecar manifest (D-27, D-36); optional BGM bed with opt-in ducking; TS-07 map-data survey; capability-routing contract for the five permanent visual dimensions (CR-0.4-01); character library decision (UD-38). D3–D5 remain proposals.
+
 ## 10. Channel and visual production profile catalogue
 
 The 14 planned channel profiles and their creative rules, preferred visual treatments, factual safeguards, and acceptance mapping are maintained in [CHANNEL_VISUAL_PRODUCTION_PROFILES.md](./CHANNEL_VISUAL_PRODUCTION_PROFILES.md). This catalogue is part of the planning baseline; it does not claim that all listed engines are implemented. One Universal Visual Production Engine and shared specialized engines serve all profiles.
@@ -665,6 +771,7 @@ The 14 planned channel profiles and their creative rules, preferred visual treat
 - VOXORA_MASTER_SPECIFICATION_REV_0.3.md — original consolidated architecture and roadmap.
 - VOXORA_MASTER_SPECIFICATION_REV_0.4.md — current-state overlay; includes TS-01 completion, AI Production Director direction and TS-02 candidate research.
 - VOXORA_MASTER_SPECIFICATION_PROMPT.docx — original product requirements.
+- Rev 0.4 file provenance (name, SHA-256, size, the duplicate §24 numbering and its draft status) is recorded in [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md); the specification itself is not committed to the repository.
 - GitHub PRs #80–#112 — implementation and documentation evidence in Section 5.
 - TS-02 benchmark workspace: D:\Voxora-TS02-Benchmark — isolated user-run framework evaluation.
 
@@ -676,24 +783,24 @@ The 14 planned channel profiles and their creative rules, preferred visual treat
 The exact 18 Fontsource package versions and SHA-512 integrity pins from the immutable HyperFrames v0.9.46 `bun.lock` are now recorded in [TS-02_HYPERFRAMES_FONT_NOTICE_CLOSURE.md](./TS-02_HYPERFRAMES_FONT_NOTICE_CLOSURE.md). The supplied published CLI archive contains embedded data for 18 families but only 3 matching per-family OFL notices; 15 notices are absent, and the package-root Apache-2.0 text is absent. The archive inspection did not retain the identities of the three notices, so no family-level coverage is inferred. This is a documentation-only audit increment: no framework selected, no runtime integration, and the font redistribution gate remains BLOCKED. The detailed record defines the exact-package hash, notice mapping, corrected-archive and CI acceptance requirements.
 
 
-**Subject-driven procedural visual fallback (active PR):** The exact Director `visual_subject` is now preserved through the Auto Produce handoff. Voyager/space-probe subjects select a dedicated animated illustrative probe schematic in the no-verified-still fallback, rather than a generic abstract motif. This is a narrow fallback treatment; it remains labelled ILLUSTRATIVE and is not archival evidence, photo recognition, or complete VXP-10.
+**Subject-driven procedural visual fallback (merged as PR #165, `98ace16`; CI not independently verified):** The exact Director `visual_subject` is now preserved through the Auto Produce handoff. Voyager/space-probe subjects select a dedicated animated illustrative probe schematic in the no-verified-still fallback, rather than a generic abstract motif. This is a narrow fallback treatment; it remains labelled ILLUSTRATIVE and is not archival evidence, photo recognition, or complete VXP-10.
 
 
 **Opt-in Commons still-image acquisition foundation (PR #166 merged; CI VERIFIED):** Adds consent-gated Wikimedia Commons file search/import with conservative reusable-licence filtering and source/creator/credit/licence provenance in the existing Visual Asset Library. Search and download require explicit network consent; the full script and narration audio are not uploaded.
 
-**Auto Produce Commons integration (current branch `feat/vxp10-commons-auto-produce-integration`):** Adds a disabled-by-default UI consent control and confirmation, then consults Commons only after no suitable verified local asset exists. Search uses a short Director subject phrase; a still is imported only when its file title/description supports that exact subject (or multiple narration terms when no exact subject hint exists). Unmatched results preserve existing generation/procedural fallback. Still-image only; source relevance is not factual verification and target-PC acceptance remains open.
+**Auto Produce Commons integration (merged as PR #167, `3192a20`; CI not independently verified):** Adds a disabled-by-default UI consent control and confirmation, then consults Commons only after no suitable verified local asset exists. Search uses a short Director subject phrase; a still is imported only when its file title/description supports that exact subject (or multiple narration terms when no exact subject hint exists). Unmatched results preserve existing generation/procedural fallback. Still-image only; source relevance is not factual verification and target-PC acceptance remains open.
 
-**Per-shot visual attribution manifest (current PR #168):** Auto Produce emits a sibling `*.visual-sources.json` file when an approved Director visual resolution is used. It records the plan/script fingerprint/profile and per-shot selected/generated asset identity, content hash, source, licence, attribution, source page and available creator/credit/licence metadata. It omits local file paths and unresolved shots, refuses to overwrite an existing manifest, and atomically publishes the JSON after the MP4 render validates. This is provenance evidence, not legal clearance or factual verification; Windows/Ubuntu CI and target-PC verification are pending.
+**Per-shot visual attribution manifest (merged as PR #168, `931d6b0`; CI not independently verified):** Auto Produce emits a sibling `*.visual-sources.json` file when an approved Director visual resolution is used. It records the plan/script fingerprint/profile and per-shot selected/generated asset identity, content hash, source, licence, attribution, source page and available creator/credit/licence metadata. It omits local file paths and unresolved shots, refuses to overwrite an existing manifest, and atomically publishes the JSON after the MP4 render validates. This is provenance evidence, not legal clearance or factual verification; Windows/Ubuntu CI and target-PC verification are pending.
 
 
-**VXP-06 layered parallax foundation (PR candidate):** Adds a reusable adapter that maps explicit foreground/midground/background depth values onto the existing SceneMotion + MotionRasterRenderer pipeline. It produces relative layer motion over a shared camera pan and is covered by pixel-level frame-render tests. This requires pre-separated image layers (normally transparent PNGs); it does not automatically segment a single photo, estimate depth, or yet integrate with the Auto Produce Film workflow. CI and target-PC acceptance are pending.
+**VXP-06 layered parallax foundation (merged as PR #170, `e7ce25f`; CI VERIFIED on Ubuntu and Windows):** Adds a reusable adapter that maps explicit foreground/midground/background depth values onto the existing SceneMotion + MotionRasterRenderer pipeline. It produces relative layer motion over a shared camera pan and is covered by pixel-level frame-render tests. This requires pre-separated image layers (normally transparent PNGs); it does not automatically segment a single photo, estimate depth, or yet integrate with the Auto Produce Film workflow. CI and target-PC acceptance are pending.
 
 
 ## VXP-06 / VXP-10 layered parallax integration status
 
 - PR #170 merged the reusable depth-aware parallax motion adapter (CI VERIFIED).
 - PR #171 merged the Film-builder integration: explicitly supplied transparent foreground/midground/background layers now use the shared Director camera pan and per-layer depth tracks while preserving narration timing (CI VERIFIED; target-PC render acceptance NOT STARTED).
-- Active follow-up branch `feat/vxp10-auto-discover-visual-layer-groups` adds deterministic discovery of pre-authored groups in the existing VisualAssetCatalog. Each member must declare `metadata.visual_layer_group` with group ID, role, normalized bounds, depth and layer order; the complete group must pass provenance, profile, content-hash, PNG/alpha and geometry checks before Auto Produce attaches it.
+- PR #172 (merged `9c1d0fe`; CI not independently verified) adds deterministic discovery of pre-authored groups in the existing VisualAssetCatalog. Each member must declare `metadata.visual_layer_group` with group ID, role, normalized bounds, depth and layer order; the complete group must pass provenance, profile, content-hash, PNG/alpha and geometry checks before Auto Produce attaches it.
 - Incomplete groups are not treated as standalone stills. If no complete eligible group exists, existing verified single-still selection and procedural fallback remain available.
 - No automatic image segmentation, depth estimation, alpha-mask generation, AI image inference, network request or new asset registry is introduced. Flattened stills are never misrepresented as separated depth layers.
 - Layered attribution records retain each member's source/licence/credit metadata while omitting local paths. CI and target-PC render acceptance for this follow-up are pending.
