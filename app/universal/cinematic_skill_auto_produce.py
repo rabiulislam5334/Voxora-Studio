@@ -43,6 +43,20 @@ from app.universal.director_visual_acquisition import (
     ShotVisualAcquisitionError,
     resolve_director_plan_visuals,
 )
+from app.universal.auto_produce_captions import (
+    CaptionError,
+    CaptionOptions,
+    CaptionOutputs,
+    build_caption_cues,
+    build_caption_report,
+    caption_sidecar_paths,
+    probe_burn_in_support,
+    publish_text_files,
+    run_caption_qc,
+    serialize_caption_report,
+    serialize_srt,
+    serialize_vtt,
+)
 from app.universal.wikimedia_commons import WikimediaCommonsAcquirer
 from app.universal.visual_attribution_manifest import serialize_visual_attribution_manifest
 from app.universal.render_orchestrator import RenderGraph, RenderStage, SequentialRenderOrchestrator
@@ -258,6 +272,7 @@ class CinematicSkillAutoProduceResult:
     language: str
     visual_resolution: Optional[DirectorVisualResolution] = None
     visual_attribution_manifest: Optional[Path] = None
+    captions: Optional[CaptionOutputs] = None
 
 
 class CinematicSkillAutoProduceWorkflow:
@@ -288,6 +303,52 @@ class CinematicSkillAutoProduceWorkflow:
         if not callable(self._visual_resolver):
             raise TypeError("visual_resolver must be callable")
 
+    def _prepare_captions(self, *, doc, script, language, audio_path, duration, options, paths):
+        """Build, serialize and QC caption sidecars before any rendering starts."""
+        try:
+            cues = build_caption_cues(
+                sorted(doc.lines.values(), key=lambda line: line.start_seconds), options,
+            )
+            if not cues:
+                raise CaptionError("no caption cues could be built from the script")
+            srt_text, vtt_text = serialize_srt(cues), serialize_vtt(cues)
+            qc = run_caption_qc(
+                script=script, srt_text=srt_text, vtt_text=vtt_text, cues=cues,
+                narration_duration_seconds=duration, options=options,
+            )
+        except (CaptionError, AttributeError, TypeError) as exc:
+            raise CinematicSkillAutoProduceError(f"could not build captions: {exc}") from exc
+        digest = hashlib.sha256()
+        with Path(audio_path).open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        try:
+            exe = str(self._ffmpeg.require())
+            probe = probe_burn_in_support(self._ffmpeg.run_args, exe)
+        except Exception:  # noqa: BLE001 - informational probe must never block a render
+            probe = probe_burn_in_support(lambda _args: (_ for _ in ()).throw(OSError("unavailable")), "")
+        srt_path, vtt_path, report_path = paths
+        report = build_caption_report(
+            script=script, cues=cues, srt_text=srt_text, vtt_text=vtt_text, qc=qc,
+            options=options, narration_duration_seconds=duration,
+            narration_audio_sha256=digest.hexdigest(),
+            narration_file_name=Path(audio_path).name, language=language,
+            aligner_name=type(self._aligner).__name__,
+            aligner_model_size=getattr(self._aligner, "model_size", None),
+            srt_name=srt_path.name, vtt_name=vtt_path.name, burn_in=probe,
+        )
+        return {
+            "srt_text": srt_text, "vtt_text": vtt_text,
+            "report_text": serialize_caption_report(report),
+            "srt_path": srt_path, "vtt_path": vtt_path, "report_path": report_path,
+            "outputs": CaptionOutputs(
+                srt=srt_path, vtt=vtt_path, report=report_path, cue_count=len(cues),
+                qc_status=qc.status, error_count=qc.error_count,
+                warning_count=qc.warning_count,
+                uncertain_cue_count=sum(1 for c in cues if c.uncertain),
+            ),
+        }
+
     def run(
         self,
         *,
@@ -313,6 +374,9 @@ class CinematicSkillAutoProduceWorkflow:
         commons_acquirer: Optional[WikimediaCommonsAcquirer] = None,
         allow_commons_acquisition: bool = False,
         character_actions: Optional[Sequence[CharacterActionOverlay]] = None,
+        captions: bool = False,
+        caption_options: Optional[CaptionOptions] = None,
+        caption_destination: Optional[str | Path] = None,
         cancel: Optional[CancelToken] = None,
         on_progress: Optional[Callable[[float, str], None]] = None,
     ) -> CinematicSkillAutoProduceResult:
@@ -334,6 +398,21 @@ class CinematicSkillAutoProduceWorkflow:
                 manifest_path.exists() or manifest_path.is_symlink()
             ):
                 raise CinematicSkillAutoProduceError("refusing to overwrite an existing visual attribution manifest")
+            caption_paths = None
+            if not isinstance(captions, bool):
+                raise CinematicSkillAutoProduceError("captions must be a boolean")
+            if caption_options is not None and not isinstance(caption_options, CaptionOptions):
+                raise CinematicSkillAutoProduceError("caption_options must be CaptionOptions")
+            if captions:
+                caption_paths = caption_sidecar_paths(
+                    destination if caption_destination is None else caption_destination
+                )
+                for existing in caption_paths:
+                    if existing.exists() or existing.is_symlink():
+                        raise CinematicSkillAutoProduceError(
+                            f"refusing to overwrite existing caption file {existing.name}; "
+                            "move it or choose another destination"
+                        )
             if token is not None:
                 token.raise_if_cancelled()
             if (profile is None) != (asset_library is None):
@@ -384,6 +463,7 @@ class CinematicSkillAutoProduceWorkflow:
                 "audio_info": info,
                 "workspace": workspace,
                 "manifest_path": manifest_path,
+                "caption_paths": caption_paths,
             }
 
         def prepare_visuals(context, outputs, token, progress):
@@ -563,9 +643,18 @@ class CinematicSkillAutoProduceWorkflow:
                     raise CinematicSkillAutoProduceError(
                         f"could not prepare visual attribution manifest: {exc}"
                     ) from exc
+            caption_bundle = None
+            if captions:
+                caption_bundle = self._prepare_captions(
+                    doc=doc, script=script, language=language.strip(),
+                    audio_path=audio_path, duration=info.duration_s,
+                    options=caption_options or CaptionOptions(),
+                    paths=validated["caption_paths"],
+                )
             if progress:
                 progress(1.0, "Narration and approved visuals prepared")
             return {
+                "caption_bundle": caption_bundle,
                 "doc": doc,
                 "film": film,
                 "visual_resolution": visual_resolution,
@@ -698,6 +787,19 @@ class CinematicSkillAutoProduceWorkflow:
                 finally:
                     if temporary_manifest is not None:
                         temporary_manifest.unlink(missing_ok=True)
+            bundle = prepared.get("caption_bundle")
+            if bundle is not None:
+                try:
+                    publish_text_files(
+                        [(bundle["srt_path"], bundle["srt_text"]),
+                         (bundle["vtt_path"], bundle["vtt_text"]),
+                         (bundle["report_path"], bundle["report_text"])],
+                        check_cancel=(token.raise_if_cancelled if token is not None else None),
+                    )
+                except OSError as exc:
+                    raise CinematicSkillAutoProduceError(
+                        f"the MP4 was rendered but caption sidecars could not be published: {exc}"
+                    ) from exc
             if progress:
                 progress(1.0, "Final MP4 rendered and validated")
             return render
@@ -720,6 +822,8 @@ class CinematicSkillAutoProduceWorkflow:
                     validated["manifest_path"]
                     if prepared.get("visual_attribution_manifest_text") is not None else None
                 ),
+                captions=(prepared["caption_bundle"]["outputs"]
+                          if prepared.get("caption_bundle") is not None else None),
             )
 
         graph = RenderGraph((
