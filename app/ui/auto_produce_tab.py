@@ -22,6 +22,7 @@ from app.universal.visual_generation_settings import (
     VisualGenerationSettingsError,
     load_local_image_generation_settings,
 )
+from app.universal.auto_produce_captions import caption_sidecar_paths
 from app.universal.wikimedia_commons import WikimediaCommonsAcquirer
 from app.universal.supplied_narration_input import build_line_aligned_narration_source
 from app.workers.cancel import CancelToken
@@ -54,6 +55,7 @@ class AutoProduceTab(ttk.Frame):
         self._script_var = tk.StringVar(value="Script: not checked")
         self._use_local_generation_var = tk.BooleanVar(value=False)
         self._use_commons_acquisition_var = tk.BooleanVar(value=False)
+        self._write_captions_var = tk.BooleanVar(value=False)
         self._build()
 
     def _build(self) -> None:
@@ -130,6 +132,16 @@ class AutoProduceTab(ttk.Frame):
             text="Allow Wikimedia Commons to search and import licensed still images for unmatched shots",
             variable=self._use_commons_acquisition_var,
         ).pack(anchor="w", pady=(6, 0))
+        ttk.Checkbutton(
+            info,
+            text="Write caption files (SRT + VTT) beside the MP4 from the script text and narration timing",
+            variable=self._write_captions_var,
+        ).pack(anchor="w", pady=(6, 0))
+        ttk.Label(
+            info,
+            text="Burn-in is not available. Existing caption files are never overwritten; a timing/QC report is written alongside.",
+            style="Muted.TLabel", wraplength=880, justify="left",
+        ).pack(anchor="w", pady=(3, 0))
         ttk.Label(
             info,
             text="When enabled, only short subject terms derived from the Director plan/narration are sent to Wikimedia Commons; "
@@ -339,6 +351,16 @@ class AutoProduceTab(ttk.Frame):
         ):
             return
 
+        write_captions = self._write_captions_var.get()
+        if write_captions:
+            clashes = [p.name for p in caption_sidecar_paths(destination) if p.exists() or p.is_symlink()]
+            if clashes:
+                self._message.configure(
+                    text="Caption files already exist and will not be overwritten: "
+                         + ", ".join(clashes) + ". Move them or choose another name."
+                )
+                return
+
         try:
             folder.mkdir(parents=True, exist_ok=True)
             self._target_path = destination
@@ -376,6 +398,8 @@ class AutoProduceTab(ttk.Frame):
                 allow_api_key=False,
                 commons_acquirer=(WikimediaCommonsAcquirer() if allow_commons_acquisition else None),
                 allow_commons_acquisition=allow_commons_acquisition,
+                captions=write_captions,
+                caption_destination=destination,
                 cancel=self._token,
                 on_progress=lambda fraction, message: self._ctx.bridge.dispatch(
                     self._apply_progress, fraction, message,
@@ -421,6 +445,13 @@ class AutoProduceTab(ttk.Frame):
             final_path = self._target_path
             self._staging_path = None
         except OSError as exc:
+            captions = getattr(result, "captions", None)
+            if captions is not None:
+                for sidecar in (captions.srt, captions.vtt, captions.report):
+                    try:
+                        sidecar.unlink(missing_ok=True)
+                    except OSError:
+                        logger.warning("Could not remove caption sidecar: %s", sidecar)
             if self._staging_path is not None:
                 try:
                     self._staging_path.unlink(missing_ok=True)
@@ -440,6 +471,7 @@ class AutoProduceTab(ttk.Frame):
                  f"Duration: {result.narration_duration_seconds:.1f}s · "
                  f"Aligned lines: {result.aligned_line_count} · "
                  f"Words: {result.aligned_word_count}"
+                 + self._caption_summary(result)
         )
         self._open_btn.configure(state="normal")
         self._ctx.on_status("Supplied-narration Auto Produce finished.")
@@ -448,6 +480,17 @@ class AutoProduceTab(ttk.Frame):
             f"Finished MP4:\n{final_path}\n\n"
             "The original supplied narration was used as the final audio track.",
             parent=self,
+        )
+
+    @staticmethod
+    def _caption_summary(result) -> str:
+        captions = getattr(result, "captions", None)
+        if captions is None:
+            return ""
+        return (
+            f"\nCaptions: {captions.cue_count} cues (SRT + VTT) · QC: {captions.qc_status}"
+            f" ({captions.error_count} errors, {captions.warning_count} warnings)"
+            f" · cues with uncertain timing: {captions.uncertain_cue_count}"
         )
 
     def _on_failed(self, error: Exception) -> None:
