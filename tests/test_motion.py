@@ -141,3 +141,36 @@ def test_motion_rejects_out_of_range_element_and_camera_values():
             target_type="camera", target_id="camera", property_name="zoom",
             keyframes=(MotionKeyframe(0, 1.0), MotionKeyframe(10, 0.0)),
         )
+
+
+def test_cubic_bezier_easing_uses_default_curve_and_custom_control_points():
+    default_curve = SceneMotion("scene-a", 11, (_track(keyframes=(
+        MotionKeyframe(0, 0.0, "cubic_bezier"),
+        MotionKeyframe(10, 1.0),
+    )),))
+    custom_curve = SceneMotion("scene-a", 11, (_track(keyframes=(
+        MotionKeyframe(0, 0.0, "cubic_bezier", (0.42, 0.0, 0.58, 1.0)),
+        MotionKeyframe(10, 1.0),
+    )),))
+
+    assert evaluate_scene_motion(default_curve, 5).values[0].value == pytest.approx(0.8024, abs=0.001)
+    assert evaluate_scene_motion(custom_curve, 5).values[0].value == pytest.approx(0.5, abs=0.001)
+
+
+def test_cubic_bezier_easing_round_trips_and_preserves_legacy_keyframes():
+    keyframe = MotionKeyframe(3, 0.4, "cubic_bezier", (0.2, 0.1, 0.8, 0.9))
+    assert MotionKeyframe.from_dict(keyframe.to_dict()) == keyframe
+    assert MotionKeyframe.from_dict({"frame": 3, "value": 0.4}).to_dict() == {
+        "frame": 3, "value": 0.4, "interpolation": "linear",
+    }
+
+
+def test_cubic_bezier_easing_rejects_invalid_control_points():
+    with pytest.raises(MotionValidationError, match="four control points"):
+        MotionKeyframe(0, 0.0, "cubic_bezier", (0.2, 0.3, 0.4))
+    with pytest.raises(MotionValidationError, match="x control points"):
+        MotionKeyframe(0, 0.0, "cubic_bezier", (1.2, 0.3, 0.4, 0.5))
+    with pytest.raises(MotionValidationError, match="y control points"):
+        MotionKeyframe(0, 0.0, "cubic_bezier", (0.2, 1.3, 0.4, 0.5))
+    with pytest.raises(MotionValidationError, match="only valid"):
+        MotionKeyframe(0, 0.0, "linear", (0.2, 0.3, 0.4, 0.5))
