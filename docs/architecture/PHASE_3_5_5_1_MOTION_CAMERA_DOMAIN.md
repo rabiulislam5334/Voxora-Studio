@@ -15,7 +15,7 @@ Supported element properties: normalized `x`, `y`, `width`, `height`, `anchor_x`
 
 Supported camera properties: bounded `pan_x`, `pan_y`, positive `zoom`, and bounded `rotation_degrees`.
 
-Supported interpolation: hold, linear, ease-in, ease-out, and ease-in-out. Values before the first keyframe and after the last keyframe hold the nearest endpoint. The interpolation mode belongs to the left keyframe and controls the segment leading to the next keyframe.
+Supported interpolation: hold, linear, ease-in, ease-out, ease-in-out, and cubic Bezier. Cubic Bezier accepts four normalized control points (`x1`, `y1`, `x2`, `y2`) and solves the curve with a fixed-iteration deterministic evaluator; omitted points use the standard ease curve. Values before the first keyframe and after the last keyframe hold the nearest endpoint. The interpolation mode belongs to the left keyframe and controls the segment leading to the next keyframe.
 
 ## Safety and compatibility
 
@@ -26,3 +26,12 @@ Supported interpolation: hold, linear, ease-in, ease-out, and ease-in-out. Value
 - Unknown JSON fields are preserved when round-tripping track and scene-motion records.
 - This phase does not yet render animated frames, apply camera transforms to pixels, or implement transitions. Those are subsequent 3.5.5 slices.
 - No project schema migration, UI wiring, AI generation, or legacy ProductionJob changes.
+
+
+## Advanced easing increment (VXP-06.9)
+
+- `MotionKeyframe` supports optional cubic-Bezier control points while retaining all existing interpolation names and defaults.
+- Control points are finite and normalized to [0, 1]; invalid or non-applicable control-point data is rejected at construction/deserialization.
+- The evaluator uses a fixed 24-iteration bisection solve for the Bezier time coordinate, avoiding platform-dependent iterative tolerances.
+- Existing version-1 motion records remain readable; legacy keyframes serialize exactly as before when the new easing mode is not selected.
+- This adds scalar easing only. It does not add 3D transforms, physics, masks, particles, or new renderers.
