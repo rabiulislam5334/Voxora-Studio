@@ -8,9 +8,11 @@ It intentionally does not invoke TTS, paid APIs, or remote services.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import math
 import os
+import shutil
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -134,10 +136,96 @@ class SuppliedNarrationMuxer:
     the tail; spoken samples are never time-stretched or shifted.
     """
 
-    def __init__(self, ffmpeg: FFmpegTool) -> None:
+    def __init__(
+        self, ffmpeg: FFmpegTool, *, diagnostics_dir: Optional[Path] = None,
+    ) -> None:
         if not isinstance(ffmpeg, FFmpegTool):
             raise TypeError("ffmpeg must be an FFmpegTool")
         self._ffmpeg = ffmpeg
+        self._diagnostics_dir = Path(diagnostics_dir) if diagnostics_dir is not None else None
+
+    def _preserve_visual_qc_diagnostics(
+        self, silent_video: Path, *, spans, longest_seconds: float,
+        duration: float, fps: int,
+    ) -> Optional[Path]:
+        """Keep a compact, silent evidence bundle when visual QC rejects a render."""
+        if self._diagnostics_dir is None:
+            return None
+        failure_dir = None
+        try:
+            self._diagnostics_dir.mkdir(parents=True, exist_ok=True)
+            failure_dir = Path(tempfile.mkdtemp(
+                prefix="visual-qc-failure-", dir=str(self._diagnostics_dir),
+            ))
+            # The muxer stream-copies video, so this silent source contains the exact
+            # rejected video frames without retaining the user's narration audio.
+            silent_copy = failure_dir / "silent-video.mp4"
+            shutil.copy2(silent_video, silent_copy)
+            frame_samples = []
+            for span_index, (start, end) in enumerate(tuple(spans)[:4], start=1):
+                span_start = max(0.0, min(float(start), max(0.0, duration - 1.0 / fps)))
+                span_end = max(span_start, min(float(end), duration))
+                inset = min(0.05, max(0.0, (span_end - span_start) / 4.0))
+                candidates = (
+                    span_start + inset,
+                    (span_start + span_end) / 2.0,
+                    span_end - inset,
+                )
+                seen = set()
+                for sample_index, timestamp in enumerate(candidates, start=1):
+                    timestamp = max(0.0, min(
+                        float(timestamp), max(0.0, duration - 1.0 / fps),
+                    ))
+                    key = round(timestamp, 3)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    frame_path = failure_dir / (
+                        f"span-{span_index:02d}-frame-{sample_index:02d}-at-{key:.3f}s.jpg"
+                    )
+                    try:
+                        self._ffmpeg.run_args(
+                            [
+                                str(self._ffmpeg.require()), "-hide_banner", "-loglevel", "error",
+                                "-nostdin", "-y", "-ss", f"{key:.3f}", "-i", str(silent_copy),
+                                "-frames:v", "1", "-q:v", "2", str(frame_path),
+                            ],
+                            timeout=90.0,
+                        )
+                        if frame_path.is_file() and frame_path.stat().st_size > 0:
+                            frame_samples.append({
+                                "time_seconds": key,
+                                "span_index": span_index,
+                                "file": frame_path.name,
+                            })
+                    except Exception as exc:  # diagnostics must never mask the QC failure
+                        logging.getLogger(__name__).warning(
+                            "Could not extract visual-QC diagnostic frame at %.3fs: %s",
+                            key, exc,
+                        )
+            report = {
+                "reason": "sustained_blank_or_washed_out_frames",
+                "duration_seconds": duration,
+                "fps": fps,
+                "longest_washed_out_seconds": longest_seconds,
+                "washed_out_spans": [
+                    [float(start), float(end)] for start, end in tuple(spans)[:4]
+                ],
+                "video_source": "silent-video.mp4",
+                "muxed_video_stream_was_stream_copied": True,
+                "frame_samples": frame_samples,
+                "note": "Local diagnostic only; narration audio is intentionally not retained.",
+            }
+            (failure_dir / "visual-qc-report.json").write_text(
+                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            return failure_dir
+        except Exception as exc:  # best effort; preserve the original production failure
+            logging.getLogger(__name__).warning(
+                "Could not preserve visual-QC diagnostics: %s", exc,
+            )
+            return failure_dir if failure_dir is not None and failure_dir.exists() else None
 
     def render(
         self,
@@ -261,10 +349,18 @@ class SuppliedNarrationMuxer:
             if washed_s > MAX_WASHED_OUT_SECONDS:
                 spans = getattr(visual_qc, "washed_out_spans", ())
                 where = ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in spans[:4])
+                diagnostics = self._preserve_visual_qc_diagnostics(
+                    silent_video, spans=spans, longest_seconds=washed_s,
+                    duration=duration, fps=fps,
+                )
+                diagnostics_note = (
+                    f"; silent diagnostic frames saved to {diagnostics}"
+                    if diagnostics is not None else ""
+                )
                 raise CinematicSkillAutoProduceError(
                     "final MP4 contains sustained blank or washed-out frames "
                     f"(longest {washed_s:.2f}s{'; at ' + where if where else ''}); "
-                    "part of the timeline has no scene visual"
+                    "part of the timeline has no scene visual" + diagnostics_note
                 )
             # Freeze detection is advisory: intentional still illustrations can
             # legitimately produce long unchanged intervals in a cinematic edit.
@@ -481,6 +577,7 @@ class CinematicSkillAutoProduceWorkflow:
                 "audio_path": audio_path,
                 "audio_info": info,
                 "workspace": workspace,
+                "diagnostics_root": project_root / "diagnostics" / "auto-produce",
                 "manifest_path": manifest_path,
                 "caption_paths": caption_paths,
             }
@@ -739,7 +836,9 @@ class CinematicSkillAutoProduceWorkflow:
                     raise CinematicSkillAutoProduceError(
                         f"Character action rendering failed: {exc}"
                     ) from exc
-                mux_result = SuppliedNarrationMuxer(self._ffmpeg).render(
+                mux_result = SuppliedNarrationMuxer(
+                    self._ffmpeg, diagnostics_dir=validated["diagnostics_root"],
+                ).render(
                     overlaid,
                     validated["audio_path"],
                     object(),
@@ -773,7 +872,9 @@ class CinematicSkillAutoProduceWorkflow:
                     narration_wav=validated["audio_path"],
                     audio_settings=object(),
                     timeline_plan=timeline,
-                    audio_muxer=SuppliedNarrationMuxer(self._ffmpeg),
+                    audio_muxer=SuppliedNarrationMuxer(
+                        self._ffmpeg, diagnostics_dir=validated["diagnostics_root"],
+                    ),
                     cancel=token,
                     on_progress=(
                         (lambda fraction, message: progress(
