@@ -67,6 +67,10 @@ Regression render `test3.mp4` showed 12.0 s (27%) of blank, washed-out board fra
 - The first target-PC acceptance must confirm final MP4 has H.264 video + AAC narration, correct duration, no silent/missing voice, and no manually assigned scene assets.
 
 
+### Failure-only visual-QC diagnostics
+
+When final mux QC rejects sustained blank/washed-out frames, Auto Produce now writes a compact, local-only evidence bundle under `<project_dir>/diagnostics/auto-produce/visual-qc-failure-*/` before cleaning its temporary workspace. The bundle contains the silent H.264 video stream (the muxer copies this stream unchanged), up to three JPEG samples per reported interval (up to four intervals), and `visual-qc-report.json` with exact interval/sample timestamps and QC measurements. Narration audio is deliberately not copied into the diagnostic bundle. Successful renders and failures unrelated to washed-out-frame QC do not create these bundles. This is diagnostic retention only; it does not relax the visual-QC gate or publish a rejected MP4 as a finished output.
+
 ## Script-subject-driven procedural visuals (PR candidate)
 
 - The approved Director's exact `visual_subject` now reaches the Film fallback instead of being replaced by a generic line excerpt.
