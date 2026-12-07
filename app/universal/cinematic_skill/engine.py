@@ -1386,10 +1386,11 @@ class ProceduralScene(Item):
     """
     z = -5
     HALF_W, HALF_H = 2700, 1500
-    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave", "spacecraft")
+    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave", "spacecraft", "stickman")
     _THEME_MOTIF = {
         "map": "route", "timeline": "route", "evidence": "route",
         "diagram": "network", "question_reveal": "network",
+        "character_action": "stickman",
     }
     # Every palette shares the same navy backdrop so consecutive scenes stay
     # visually continuous; only the accents change.
@@ -1546,6 +1547,75 @@ class ProceduralScene(Item):
         c.drawLine(cur, -700, cur, 700, paint(pal["hi"], 0.22 * a, stroke=4))
         c.drawCircle(cur, -260 + 150 * math.sin(cur / 330 + u * 0.8 + self.seed), 26,
                      paint(pal["glint"], a, blur=16))
+
+    def _draw_stickman(self, c, u, a):
+        """Draw a clearly illustrative, looping walk-cycle character.
+
+        This is a procedural fallback for CHARACTER_ACTION when no verified
+        character artwork is available. It is not a reconstruction of a real
+        person or a substitute for the layered-art character rig.
+        """
+        pal = self.pal
+        phase = (u % 2.4) * (math.tau / 2.4)
+        stride = math.sin(phase)
+        bob = 22.0 * (0.5 - 0.5 * math.cos(2.0 * phase))
+        drift_x = 85.0 * math.sin(u * 0.16)
+
+        def point(origin, length, angle):
+            return (
+                origin[0] + length * math.sin(angle),
+                origin[1] + length * math.cos(angle),
+            )
+
+        def limb(start, elbow, end, alpha=0.9):
+            c.drawLine(*start, *elbow, paint(pal["line"], alpha * a, stroke=42))
+            c.drawLine(*elbow, *end, paint(pal["hi"], alpha * a, stroke=34))
+            c.drawCircle(*elbow, 25, paint(pal["warm"], 0.95 * a))
+            c.drawCircle(*end, 17, paint(pal["glint"], alpha * a))
+
+        c.save()
+        try:
+            c.translate(drift_x, bob)
+            shadow = skia.Path()
+            shadow.addOval(skia.Rect.MakeLTRB(-340, 690, 340, 785))
+            c.drawPath(shadow, paint((0, 0, 0), 0.34 * a, blur=28))
+
+            # A restrained torso lean makes the gait read as a moving body.
+            c.rotate(2.0 * stride, 0, -100)
+            shoulder_l, shoulder_r = (-38, -325), (38, -325)
+            hip_l, hip_r = (-30, 125), (30, 125)
+
+            arm_l = -0.66 * stride
+            arm_r = 0.66 * stride
+            elbow_l = point(shoulder_l, 205, arm_l)
+            elbow_r = point(shoulder_r, 205, arm_r)
+            hand_l = point(elbow_l, 170, arm_l + 0.34 * math.sin(phase + 0.55))
+            hand_r = point(elbow_r, 170, arm_r + 0.34 * math.sin(phase + math.pi + 0.55))
+
+            leg_l = 0.72 * stride
+            leg_r = -0.72 * stride
+            knee_l = point(hip_l, 285, leg_l)
+            knee_r = point(hip_r, 285, leg_r)
+            foot_l = point(knee_l, 250, leg_l + 0.42 * math.sin(phase + 0.75))
+            foot_r = point(knee_r, 250, leg_r + 0.42 * math.sin(phase + math.pi + 0.75))
+
+            # Far-side limbs first; the torso and near-side limbs stay readable.
+            limb(shoulder_r, elbow_r, hand_r, 0.66)
+            limb(hip_r, knee_r, foot_r, 0.72)
+            c.drawLine(0, -345, 0, 125, paint(pal["hi"], 0.96 * a, stroke=54))
+            limb(shoulder_l, elbow_l, hand_l)
+            limb(hip_l, knee_l, foot_l)
+
+            # Neck, softly glowing head and a minimal face direction cue.
+            c.drawLine(0, -390, 0, -345, paint(pal["warm"], 0.9 * a, stroke=36))
+            head_y = -545
+            c.drawCircle(0, head_y, 148, paint(pal["halo"], 0.30 * a, blur=48))
+            c.drawCircle(0, head_y, 112, paint(pal["mid"], 0.98 * a))
+            c.drawCircle(0, head_y, 112, paint(pal["hi"], 0.88 * a, stroke=12))
+            c.drawCircle(38, head_y - 5, 9, paint(pal["glint"], 0.95 * a))
+            c.drawLine(-95, 710, 95, 710, paint(pal["line"], 0.42 * a, stroke=8))
+        finally:
+            c.restore()
 
     def _draw_spacecraft(self, c, u, a):
         """Draw an explicitly illustrative deep-space probe silhouette.
