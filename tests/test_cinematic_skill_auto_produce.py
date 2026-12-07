@@ -583,13 +583,13 @@ def _qc(**overrides):
 
 def test_muxer_rejects_sustained_washed_out_frames_with_actionable_timestamps(tmp_path, monkeypatch):
     run, destination = _mux_with_qc(tmp_path, monkeypatch, _qc(
-        max_washed_out_duration_s=2.0, washed_out_spans=((6.8, 8.8), (14.0, 15.4)),
+        max_washed_out_duration_s=1.4, washed_out_spans=((1.0, 2.0), (4.0, 5.4)),
     ))
     with pytest.raises(CinematicSkillAutoProduceError) as raised:
         run()
     message = str(raised.value)
     assert "blank or washed-out" in message
-    assert "2.00s" in message and "6.8-8.8s" in message and "14.0-15.4s" in message
+    assert "1.40s" in message and "1.0-2.0s" in message and "4.0-5.4s" in message
     assert not destination.exists()
     assert not list(tmp_path.glob("*.part.mp4"))
     bundles = list((tmp_path / "diagnostics" / "auto-produce").glob("visual-qc-failure-*"))
@@ -597,7 +597,7 @@ def test_muxer_rejects_sustained_washed_out_frames_with_actionable_timestamps(tm
     bundle = bundles[0]
     assert (bundle / "silent-video.mp4").read_bytes() == b"silent"
     report = json.loads((bundle / "visual-qc-report.json").read_text(encoding="utf-8"))
-    assert report["washed_out_spans"] == [[6.8, 8.8], [14.0, 15.4]]
+    assert report["washed_out_spans"] == [[1.0, 2.0], [4.0, 5.4]]
     assert len(report["frame_samples"]) == 6
     assert all((bundle / item["file"]).is_file() for item in report["frame_samples"])
 
