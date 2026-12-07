@@ -69,7 +69,7 @@ class MotionKeyframe:
                 "keyframe.interpolation must be hold, linear, ease_in, ease_out, ease_in_out, or cubic_bezier"
             )
         if self.interpolation == "cubic_bezier":
-            raw = self.easing_control_points or _DEFAULT_CUBIC_BEZIER
+            raw = _DEFAULT_CUBIC_BEZIER if self.easing_control_points is None else self.easing_control_points
             if not isinstance(raw, (tuple, list)) or len(raw) != 4:
                 raise MotionValidationError("cubic_bezier easing requires four control points")
             points = tuple(_finite(item, "easing_control_points") for item in raw)
