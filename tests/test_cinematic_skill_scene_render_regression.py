@@ -108,6 +108,27 @@ def test_engine_contract_matches_builder_constants():
         assert motif in engine.ProceduralScene.MOTIFS
 
 
+def test_character_action_theme_selects_and_animates_the_stickman_fallback(tmp_path):
+    scene = engine.ProceduralScene(
+        theme="character_action", subject="Illustrative action", t_in=0.0,
+        t_out=4.0, seed=7,
+    )
+    assert scene.motif == "stickman"
+
+    film = engine.Film(duration=4.0, fps=FPS, look="studio")
+    film.add(scene)
+    film.shot(0.0, 0.0, 0.0, 1.0, radius=1750, strength=0.0)
+    doc = CinematicSkillNarrationDoc(
+        tmp_path, [CinematicLineCue(1, 0.0, 4.0, "An illustrative character walks.")],
+    )
+    doc.prep.mkdir(parents=True, exist_ok=True)
+    textures(doc.prep)
+    renderer = engine.Renderer(film, width=W, height=H, doc=doc)
+    first = _luma(renderer.frame(int(1.1 * FPS)))
+    later = _luma(renderer.frame(int(1.7 * FPS)))
+    assert float(np.abs(first - later).mean()) > 0.15
+
+
 def test_every_motif_renders_a_non_blank_frame(tmp_path):
     scene_rng = {}
     for motif in engine.ProceduralScene.MOTIFS:
