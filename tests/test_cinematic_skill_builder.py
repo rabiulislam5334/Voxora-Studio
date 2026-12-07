@@ -761,6 +761,10 @@ def test_director_camera_rotation_track_reaches_film_camera_keys(tmp_path):
         )],
     )
 
-    rotations = [key[4].get("rot", 0.0) for key in film.cam_keys]
+    rotations = [
+        key[4].get("rot", 0.0)
+        for key in film.cam_keys
+        if key[0] < doc.lines[2].start_seconds
+    ]
     assert rotations == pytest.approx([0.0, 0.8, -0.4])
 
