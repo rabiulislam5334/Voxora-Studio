@@ -579,13 +579,16 @@ class CinematicSkillFilmBuilder:
             span_end = max(line.end_seconds, next_start)
             last_key: Optional[tuple] = None
 
-            def key(time_seconds, cx, cy, zoom_value, radius, strength_value):
+            def key(time_seconds, cx, cy, zoom_value, radius, strength_value, rotation_degrees=0.0):
                 nonlocal last_key
-                film.shot(
-                    time_seconds, cx, cy, zoom_value,
-                    radius=radius, strength=strength_value,
+                shot_kwargs = {"radius": radius, "strength": strength_value}
+                if rotation_degrees:
+                    shot_kwargs["rot"] = rotation_degrees
+                film.shot(time_seconds, cx, cy, zoom_value, **shot_kwargs)
+                last_key = (
+                    time_seconds, cx, cy, zoom_value, radius, strength_value,
+                    rotation_degrees,
                 )
-                last_key = (time_seconds, cx, cy, zoom_value, radius, strength_value)
 
             shot = shot_by_id.get(line.line_id, CinematicSkillShot(
                 line_id=line.line_id,
@@ -651,7 +654,7 @@ class CinematicSkillFilmBuilder:
                         if (
                             track.target_type == "camera"
                             and track.target_id == "camera"
-                            and track.property_name in {"zoom", "pan_x", "pan_y"}
+                            and track.property_name in {"zoom", "pan_x", "pan_y", "rotation_degrees"}
                         )
                     }
                     zoom_track = camera_tracks.get("zoom")
@@ -682,6 +685,11 @@ class CinematicSkillFilmBuilder:
                             raise ValueError("Director motion requires camera zoom keys")
                         pan_x = frame_motion.value_for("camera", "camera", "pan_x") or 0.0
                         pan_y = frame_motion.value_for("camera", "camera", "pan_y") or 0.0
+                        rotation_degrees = frame_motion.value_for(
+                            "camera", "camera", "rotation_degrees",
+                        )
+                        if rotation_degrees is None:
+                            rotation_degrees = 0.0
                         # Keep the final key one output frame before the narration
                         # boundary. Intermediate keys retain their measured frame.
                         if frame == 0:
@@ -700,7 +708,7 @@ class CinematicSkillFilmBuilder:
                             key(0.0, camera_x, camera_y, zoom_value,
                                 1600.0 / zoom_value, strength)
                         key(key_time, camera_x, camera_y, zoom_value,
-                            1600.0 / zoom_value, strength)
+                            1600.0 / zoom_value, strength, rotation_degrees)
                         previous_time = key_time
                 except (TypeError, ValueError) as exc:
                     raise CinematicSkillFilmBuildError(
