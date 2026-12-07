@@ -733,3 +733,38 @@ def test_layered_parallax_rejects_missing_camera_pan_and_flattened_input(tmp_pat
                 scene_motion=motion, visual_layers=tuple(layers),
             )],
         )
+
+
+def test_director_camera_rotation_track_reaches_film_camera_keys(tmp_path):
+    doc = make_doc(tmp_path)
+    shot_id = "camera-roll-shot"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id=scene_id,
+        duration_frames=61,
+        tracks=(
+            MotionTrack("zoom", "camera", "camera", "zoom", (
+                MotionKeyframe(0, 1.0), MotionKeyframe(60, 1.08),
+            )),
+            MotionTrack("roll", "camera", "camera", "rotation_degrees", (
+                MotionKeyframe(0, 0.0),
+                MotionKeyframe(30, 0.8, "ease_in_out"),
+                MotionKeyframe(60, -0.4, "ease_in_out"),
+            )),
+        ),
+    )
+
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(
+            1, director_shot_id=shot_id, scene_motion=motion,
+        )],
+    )
+
+    rotations = [
+        key[4].get("rot", 0.0)
+        for key in film.cam_keys
+        if key[0] < doc.lines[2].start_seconds
+    ]
+    assert rotations == pytest.approx([0.0, 0.8, -0.4])
+
