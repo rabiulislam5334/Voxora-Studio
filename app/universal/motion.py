@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Tuple
 
 MOTION_VERSION = 1
-MOTION_INTERPOLATIONS = ("hold", "linear", "ease_in", "ease_out", "ease_in_out")
+MOTION_INTERPOLATIONS = ("hold", "linear", "ease_in", "ease_out", "ease_in_out", "cubic_bezier")
+_DEFAULT_CUBIC_BEZIER = (0.25, 0.1, 0.25, 1.0)
 _ELEMENT_PROPERTIES = frozenset({
     "x", "y", "width", "height", "anchor_x", "anchor_y",
     "rotation_degrees", "opacity",
@@ -58,21 +59,38 @@ class MotionKeyframe:
     frame: int
     value: float
     interpolation: str = "linear"
+    easing_control_points: Optional[Tuple[float, float, float, float]] = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "frame", _frame(self.frame, "keyframe.frame"))
         object.__setattr__(self, "value", _finite(self.value, "keyframe.value"))
         if self.interpolation not in MOTION_INTERPOLATIONS:
             raise MotionValidationError(
-                "keyframe.interpolation must be hold, linear, ease_in, ease_out, or ease_in_out"
+                "keyframe.interpolation must be hold, linear, ease_in, ease_out, ease_in_out, or cubic_bezier"
             )
+        if self.interpolation == "cubic_bezier":
+            raw = self.easing_control_points or _DEFAULT_CUBIC_BEZIER
+            if not isinstance(raw, (tuple, list)) or len(raw) != 4:
+                raise MotionValidationError("cubic_bezier easing requires four control points")
+            points = tuple(_finite(item, "easing_control_points") for item in raw)
+            x1, y1, x2, y2 = points
+            if not (0.0 <= x1 <= 1.0 and 0.0 <= x2 <= 1.0):
+                raise MotionValidationError("cubic_bezier x control points must be between 0 and 1")
+            if not (0.0 <= y1 <= 1.0 and 0.0 <= y2 <= 1.0):
+                raise MotionValidationError("cubic_bezier y control points must be between 0 and 1")
+            object.__setattr__(self, "easing_control_points", points)
+        elif self.easing_control_points is not None:
+            raise MotionValidationError("easing_control_points are only valid for cubic_bezier interpolation")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "frame": self.frame,
             "value": self.value,
             "interpolation": self.interpolation,
         }
+        if self.easing_control_points is not None:
+            result["easing_control_points"] = list(self.easing_control_points)
+        return result
 
     @classmethod
     def from_dict(cls, data: Any) -> "MotionKeyframe":
@@ -82,6 +100,7 @@ class MotionKeyframe:
             data.get("frame"),
             data.get("value"),
             data.get("interpolation", "linear"),
+            data.get("easing_control_points"),
         )
 
 
@@ -269,7 +288,8 @@ class EvaluatedMotionFrame:
         return None
 
 
-def _eased(progress: float, interpolation: str) -> float:
+def _eased(progress: float, keyframe: MotionKeyframe) -> float:
+    interpolation = keyframe.interpolation
     if interpolation == "hold":
         return 0.0
     if interpolation == "ease_in":
@@ -278,6 +298,24 @@ def _eased(progress: float, interpolation: str) -> float:
         return 1.0 - (1.0 - progress) ** 2
     if interpolation == "ease_in_out":
         return progress * progress * (3.0 - 2.0 * progress)
+    if interpolation == "cubic_bezier":
+        x1, y1, x2, y2 = keyframe.easing_control_points or _DEFAULT_CUBIC_BEZIER
+
+        def cubic(t: float, first: float, second: float) -> float:
+            inverse = 1.0 - t
+            return 3.0 * inverse * inverse * t * first + 3.0 * inverse * t * t * second + t * t * t
+
+        # Solve the Bezier x coordinate for the requested timeline progress.
+        # Fixed-iteration bisection keeps evaluation deterministic on every platform.
+        low, high = 0.0, 1.0
+        for _ in range(24):
+            parameter = (low + high) / 2.0
+            if cubic(parameter, x1, x2) < progress:
+                low = parameter
+            else:
+                high = parameter
+        parameter = (low + high) / 2.0
+        return cubic(parameter, y1, y2)
     return progress
 
 
@@ -292,7 +330,7 @@ def _evaluate_track(track: MotionTrack, frame: int) -> float:
             if frame == right.frame:
                 return right.value
             progress = (frame - left.frame) / (right.frame - left.frame)
-            amount = _eased(progress, left.interpolation)
+            amount = _eased(progress, left)
             return left.value + (right.value - left.value) * amount
     return keyframes[-1].value
 
