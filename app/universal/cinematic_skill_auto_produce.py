@@ -28,6 +28,11 @@ from app.universal.cinematic_skill_adapter import (
 )
 from app.universal.cinematic_skill_alignment import StableTsNarrationAligner
 from app.universal.cinematic_skill_builder import CinematicSkillFilmBuilder, CinematicSkillVisualLayer
+from app.universal.object_motion_presets import (
+    ObjectMotionPresetError,
+    build_object_motion_preset,
+    object_motion_preset_for_intent,
+)
 from app.universal.director_auto_produce_handoff import (
     DirectorHandoffError,
     build_cinematic_skill_handoff,
