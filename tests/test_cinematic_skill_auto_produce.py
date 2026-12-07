@@ -595,7 +595,7 @@ def test_muxer_rejects_sustained_washed_out_frames_with_actionable_timestamps(tm
     bundles = list((tmp_path / "diagnostics" / "auto-produce").glob("visual-qc-failure-*"))
     assert len(bundles) == 1
     bundle = bundles[0]
-    assert (bundle / "silent-video.mp4").read_bytes() == b"muxed"
+    assert (bundle / "silent-video.mp4").read_bytes() == b"silent"
     report = json.loads((bundle / "visual-qc-report.json").read_text(encoding="utf-8"))
     assert report["washed_out_spans"] == [[6.8, 8.8], [14.0, 15.4]]
     assert len(report["frame_samples"]) == 6
