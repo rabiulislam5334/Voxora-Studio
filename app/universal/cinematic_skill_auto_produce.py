@@ -28,6 +28,11 @@ from app.universal.cinematic_skill_adapter import (
 )
 from app.universal.cinematic_skill_alignment import StableTsNarrationAligner
 from app.universal.cinematic_skill_builder import CinematicSkillFilmBuilder, CinematicSkillVisualLayer
+from app.universal.object_motion_presets import (
+    ObjectMotionPresetError,
+    build_object_motion_preset,
+    object_motion_preset_for_intent,
+)
 from app.universal.director_auto_produce_handoff import (
     DirectorHandoffError,
     build_cinematic_skill_handoff,
@@ -94,7 +99,21 @@ def _attach_resolved_visual(shot, resolution):
             for item in resolution.visual_layers
         )
         return replace(shot, image_path=None, visual_layers=layers)
-    return replace(shot, image_path=resolution.asset_path)
+    resolved = replace(shot, image_path=resolution.asset_path)
+    if resolved.scene_motion is not None:
+        intent = resolved.scene_motion.extra.get("director_intent")
+        try:
+            preset = object_motion_preset_for_intent(intent)
+            motion = build_object_motion_preset(
+                resolved.scene_motion,
+                preset=preset,
+            )
+        except ObjectMotionPresetError as exc:
+            raise CinematicSkillAutoProduceError(
+                f"cannot apply the Director object-motion preset: {exc}"
+            ) from exc
+        resolved = replace(resolved, scene_motion=motion)
+    return resolved
 
 
 class CinematicSkillAutoProduceError(RuntimeError):
