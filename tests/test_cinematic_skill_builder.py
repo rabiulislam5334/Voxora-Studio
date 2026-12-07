@@ -11,6 +11,7 @@ from app.universal.cinematic_skill_builder import (
     CinematicSkillShot,
     CinematicSkillVisualLayer,
     SCENE_SPACING,
+    select_procedural_motif,
 )
 from app.universal.motion import MotionKeyframe, MotionTrack, SceneMotion
 from app.universal.cinematic_skill_timing import (
@@ -105,6 +106,17 @@ def test_builds_one_animated_procedural_scene_per_narration_line_by_default(tmp_
     assert film.items[0].kwargs["t_out"] == 2.0
     assert film.items[0].kwargs["x"] == 0.0
     assert film.items[1].kwargs["x"] == SCENE_SPACING == 6000.0
+
+
+def test_satellite_subject_selects_satellite_without_changing_voyager_routing():
+    satellite, _ = select_procedural_motif(
+        "illustrative", "Its solar arrays unfold.", 0, subject="Communications satellite",
+    )
+    voyager, _ = select_procedural_motif(
+        "illustrative", "It travels beyond the planets.", 0, subject="Voyager 1",
+    )
+    assert satellite == "satellite"
+    assert voyager == "spacecraft"
 
 
 def test_explicit_counter_shot_requires_and_uses_integer_value(tmp_path):

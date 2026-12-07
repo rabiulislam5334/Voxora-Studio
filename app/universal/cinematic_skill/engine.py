@@ -1386,11 +1386,12 @@ class ProceduralScene(Item):
     """
     z = -5
     HALF_W, HALF_H = 2700, 1500
-    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave", "spacecraft", "stickman")
+    MOTIFS = ("orbit", "route", "network", "bars", "rings", "wave", "spacecraft", "stickman", "satellite")
     _THEME_MOTIF = {
         "map": "route", "timeline": "route", "evidence": "route",
         "diagram": "network", "question_reveal": "network",
         "character_action": "stickman",
+        "satellite": "satellite",
     }
     # Every palette shares the same navy backdrop so consecutive scenes stay
     # visually continuous; only the accents change.
@@ -1614,6 +1615,66 @@ class ProceduralScene(Item):
             c.drawCircle(0, head_y, 112, paint(pal["hi"], 0.88 * a, stroke=12))
             c.drawCircle(38, head_y - 5, 9, paint(pal["glint"], 0.95 * a))
             c.drawLine(-95, 710, 95, 710, paint(pal["line"], 0.42 * a, stroke=8))
+        finally:
+            c.restore()
+
+    def _draw_satellite(self, c, u, a):
+        """Draw a generic illustrative satellite with independently articulated solar arrays.
+
+        This is a reusable explanatory graphic, not a reconstruction of a named
+        spacecraft or evidence of a particular satellite's hardware.
+        """
+        pal = self.pal
+        hinge = math.radians(14.0 * math.sin(u * 0.72))
+        body_yaw = 3.5 * math.sin(u * 0.18)
+        drift_x = 72.0 * math.sin(u * 0.11)
+        drift_y = 26.0 * math.sin(u * 0.15)
+
+        c.save()
+        try:
+            c.translate(drift_x, drift_y)
+            c.rotate(body_yaw)
+
+            # Each solar-array wing rotates around its own hinge. The grid
+            # gives the motion a readable object silhouette even at preview size.
+            for side in (-1, 1):
+                c.save()
+                c.translate(side * 220, 0)
+                c.rotate(side * hinge)
+                outer = side * 820
+                rect = skia.Rect.MakeLTRB(min(0, outer), -235, max(0, outer), 235)
+                c.drawRect(rect, paint(pal["deep"], 0.96 * a))
+                c.drawRect(rect, paint(pal["hi"], 0.9 * a, stroke=13))
+                for col in range(1, 6):
+                    gx = outer * col / 6.0
+                    c.drawLine(gx, -220, gx, 220, paint(pal["line"], 0.82 * a, stroke=7))
+                c.drawLine(min(0, outer), 0, max(0, outer), 0,
+                           paint(pal["glint"], 0.62 * a, stroke=6))
+                c.restore()
+
+            # Hinges and the central equipment bus remain separate from the wings.
+            c.drawLine(-230, 0, -220, 0, paint(pal["warm"], 0.95 * a, stroke=42))
+            c.drawLine(220, 0, 230, 0, paint(pal["warm"], 0.95 * a, stroke=42))
+            bus = skia.Rect.MakeLTRB(-230, -205, 230, 205)
+            c.drawRoundRect(bus, 48, 48, paint(pal["warm"], 0.98 * a))
+            c.drawRoundRect(bus, 48, 48, paint(pal["hi"], 0.9 * a, stroke=15))
+            c.drawRect(skia.Rect.MakeLTRB(-135, -155, 135, 155),
+                       paint(pal["mid"], 0.88 * a))
+            c.drawLine(-100, -115, 100, -115, paint(pal["glint"], 0.7 * a, stroke=10))
+
+            # A compact sensor mast and beacon provide a second, independent motion cue.
+            c.drawLine(0, -205, 0, -390, paint(pal["line"], 0.9 * a, stroke=22))
+            c.drawCircle(0, -420, 72, paint(pal["halo"], 0.3 * a, blur=28))
+            c.drawCircle(0, -420, 46, paint(pal["node"], 0.96 * a))
+            blink = 0.2 + 0.8 * (0.5 + 0.5 * math.sin(u * 4.8))
+            c.drawCircle(0, 265, 54, paint(pal["glow"], 0.32 * blink * a, blur=34))
+            c.drawCircle(0, 265, 19, paint(pal["warm"], blink * a))
+
+            # Expanding telemetry pulse; purely illustrative, not a measured signal.
+            phase = (u * 0.62) % 1.0
+            radius = 110 + 250 * phase
+            c.drawCircle(0, -420, radius,
+                         paint(pal["line"], 0.32 * (1.0 - phase) * a, stroke=6))
         finally:
             c.restore()
 

@@ -104,7 +104,7 @@ def test_consecutive_scenes_look_different(rendered):
 def test_engine_contract_matches_builder_constants():
     assert engine.ProceduralScene.HALF_W == 2700
     assert SCENE_SPACING >= engine.ProceduralScene.HALF_W + 3840 / 2 / 0.70 + 150
-    for motif in ("orbit", "route", "network", "bars", "rings", "wave"):
+    for motif in ("orbit", "route", "network", "bars", "rings", "wave", "satellite"):
         assert motif in engine.ProceduralScene.MOTIFS
 
 
@@ -127,6 +127,30 @@ def test_character_action_theme_selects_and_animates_the_stickman_fallback(tmp_p
     first = _luma(renderer.frame(int(1.1 * FPS)))
     later = _luma(renderer.frame(int(1.7 * FPS)))
     assert float(np.abs(first - later).mean()) > 0.15
+
+
+def test_satellite_motif_animates_articulated_arrays_and_is_deterministic(tmp_path):
+    scene = engine.ProceduralScene(
+        theme="satellite", subject="Illustrative communications satellite",
+        t_in=0.0, t_out=4.0, seed=11,
+    )
+    assert scene.motif == "satellite"
+
+    film = engine.Film(duration=4.0, fps=FPS, look="studio")
+    film.add(scene)
+    film.shot(0.0, 0.0, 0.0, 1.0, radius=1750, strength=0.0)
+    doc = CinematicSkillNarrationDoc(
+        tmp_path, [CinematicLineCue(1, 0.0, 4.0, "A satellite adjusts its solar arrays.")],
+    )
+    doc.prep.mkdir(parents=True, exist_ok=True)
+    textures(doc.prep)
+    renderer = engine.Renderer(film, width=W, height=H, doc=doc)
+
+    first = renderer.frame(int(1.1 * FPS))
+    later = renderer.frame(int(1.9 * FPS))
+    repeated = renderer.frame(int(1.1 * FPS))
+    assert float(np.abs(_luma(first) - _luma(later)).mean()) > 0.15
+    assert np.array_equal(first, repeated)
 
 
 def test_every_motif_renders_a_non_blank_frame(tmp_path):

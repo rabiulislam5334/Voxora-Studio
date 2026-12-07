@@ -100,7 +100,7 @@ def select_procedural_motif(
     """Deterministically pick (motif, accent) for one procedural scene.
 
     An exact Director subject may select a dedicated illustrative motif
-    (for example, Voyager 1 -> spacecraft). Otherwise keyword hits in the spoken
+    (for example, Voyager 1 -> spacecraft, communications satellite -> satellite). Otherwise keyword hits in the spoken
     line rank the intent's candidate motifs; with no hits a stable hash rotates
     the choice. Generic choices avoid ``previous`` when possible. Subject routing
     is a curated visual hint, not image recognition or factual verification.
@@ -110,6 +110,10 @@ def select_procedural_motif(
            for term in ("voyager 1", "voyager 2", "spacecraft", "space probe", "interstellar probe")):
         digest = int(hashlib.sha256((text or "").casefold().encode("utf-8")).hexdigest()[:8], 16)
         return "spacecraft", (digest + index) % _ACCENT_COUNT
+    if any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", subject_text)
+           for term in ("satellite", "orbiter")):
+        digest = int(hashlib.sha256((text or "").casefold().encode("utf-8")).hexdigest()[:8], 16)
+        return "satellite", (digest + index) % _ACCENT_COUNT
     candidates = _THEME_MOTIFS.get(theme, _THEME_MOTIFS["illustrative"])
     lowered = (text or "").casefold()
     digest = int(hashlib.sha256(lowered.encode("utf-8")).hexdigest()[:8], 16)
