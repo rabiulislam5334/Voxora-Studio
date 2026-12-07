@@ -162,6 +162,9 @@ def _rank_local_assets(
     catalog: VisualAssetCatalog,
     library: VisualAssetLibrary,
     profile: ChannelProfile,
+    *,
+    exclude_asset_ids: frozenset[str] = frozenset(),
+    exclude_source_uris: frozenset[str] = frozenset(),
 ) -> tuple[Optional[tuple[VisualAsset, int]], tuple[str, ...]]:
     prompt_terms = _tokens(narration_text)
     intent = getattr(shot.intent, "value", str(shot.intent))
@@ -172,7 +175,12 @@ def _rank_local_assets(
     for asset in catalog.assets:
         # A layer member is meaningful only as part of its complete group. Never
         # select one foreground/midground PNG as if it were a full-scene still.
-        if "visual_layer_group" in asset.metadata:
+        source_uri = asset.provenance.source_uri if asset.provenance else None
+        if (
+            asset.asset_id in exclude_asset_ids
+            or (source_uri and source_uri in exclude_source_uris)
+            or "visual_layer_group" in asset.metadata
+        ):
             continue
         if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
             continue
@@ -267,6 +275,9 @@ def _rank_layer_groups(
     catalog: VisualAssetCatalog,
     library: VisualAssetLibrary,
     profile: ChannelProfile,
+    *,
+    exclude_group_ids: frozenset[str] = frozenset(),
+    exclude_source_uris: frozenset[str] = frozenset(),
 ) -> tuple[Optional[tuple[tuple[ShotVisualLayerResolution, ...], int, str]], tuple[str, ...]]:
     """Discover only complete, verified, explicitly authored layer groups.
 
@@ -294,6 +305,11 @@ def _rank_layer_groups(
     subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
     ranked = []
     for group_id, members in groups.items():
+        if group_id in exclude_group_ids or any(
+            asset.provenance and asset.provenance.source_uri in exclude_source_uris
+            for asset, _metadata in members
+        ):
+            continue
         if len(members) < 2:
             diagnostics.append(f"Layer group {group_id} has fewer than two members.")
             continue
@@ -402,6 +418,7 @@ def _acquire_commons_still(
     library: VisualAssetLibrary,
     profile: ChannelProfile,
     cancel=None,
+    exclude_source_uris: frozenset[str] = frozenset(),
 ) -> Optional[VisualAsset]:
     """Search by a narrow subject and import only a title/description-matched result."""
     subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
@@ -421,7 +438,10 @@ def _acquire_commons_still(
         for candidate in candidates:
             if cancel is not None:
                 cancel.raise_if_cancelled()
-            if not _commons_result_matches_shot(candidate, shot, narration_text):
+            if (
+                candidate.file_page_url in exclude_source_uris
+                or not _commons_result_matches_shot(candidate, shot, narration_text)
+            ):
                 continue
             asset = acquirer.import_result(candidate, library, allow_network=True)
             if cancel is not None:
@@ -515,6 +535,12 @@ def resolve_director_plan_visuals(
     scene_by_shot = _shot_scene_map(plan)
     catalog = asset_library.load_catalog()
     resolved: list[ShotVisualResolution] = []
+    # Prefer a different verified visual for each shot. Reuse remains a last
+    # resort when no distinct asset can be acquired or generated.
+    used_asset_ids: set[str] = set()
+    used_layer_group_ids: set[str] = set()
+    used_source_uris: set[str] = set()
+    assets_by_id = {asset.asset_id: asset for asset in catalog.assets}
     units_by_id = {unit.unit_id: unit for unit in narration_source.units}
     for shot in plan.shots:
         if cancel is not None:
@@ -527,16 +553,29 @@ def resolve_director_plan_visuals(
             for unit_id in shot.narration_unit_ids
         )
         group_match, group_diagnostics = _rank_layer_groups(
-            shot, narration_text, catalog, asset_library, profile
+            shot, narration_text, catalog, asset_library, profile,
+            exclude_group_ids=frozenset(used_layer_group_ids),
+            exclude_source_uris=frozenset(used_source_uris),
         )
         match, match_diagnostics = _rank_local_assets(
-            shot, narration_text, catalog, asset_library, profile
+            shot, narration_text, catalog, asset_library, profile,
+            exclude_asset_ids=frozenset(used_asset_ids),
+            exclude_source_uris=frozenset(used_source_uris),
         )
         if group_match is not None and (
             match is None or group_match[1] + 5 >= match[1]
         ):
             layers, score, group_id = group_match
             first_layer = layers[0]
+            used_layer_group_ids.add(group_id)
+            used_asset_ids.update(layer.asset_id for layer in layers)
+            used_source_uris.update(
+                assets_by_id[layer.asset_id].provenance.source_uri
+                for layer in layers
+                if layer.asset_id in assets_by_id
+                and assets_by_id[layer.asset_id].provenance
+                and assets_by_id[layer.asset_id].provenance.source_uri
+            )
             resolved.append(ShotVisualResolution(
                 shot_id=shot.shot_id,
                 scene_id=scene_id,
@@ -554,6 +593,9 @@ def resolve_director_plan_visuals(
             continue
         if match is not None:
             asset, score = match
+            used_asset_ids.add(asset.asset_id)
+            if asset.provenance and asset.provenance.source_uri:
+                used_source_uris.add(asset.provenance.source_uri)
             resolved.append(ShotVisualResolution(
                 shot_id=shot.shot_id,
                 scene_id=scene_id,
@@ -570,8 +612,12 @@ def resolve_director_plan_visuals(
             asset = _acquire_commons_still(
                 shot, narration_text, acquirer=commons_acquirer,
                 library=asset_library, profile=profile, cancel=cancel,
+                exclude_source_uris=frozenset(used_source_uris),
             )
             if asset is not None:
+                used_asset_ids.add(asset.asset_id)
+                if asset.provenance and asset.provenance.source_uri:
+                    used_source_uris.add(asset.provenance.source_uri)
                 resolved.append(ShotVisualResolution(
                     shot_id=shot.shot_id,
                     scene_id=scene_id,
@@ -588,6 +634,56 @@ def resolve_director_plan_visuals(
                 continue
 
         if generation_runtime is None or provider_id is None:
+            # If acquisition is unavailable, reuse a verified visual rather than
+            # leave a shot unresolved; only do this after trying distinct matches.
+            reuse_group, _ = _rank_layer_groups(
+                shot, narration_text, catalog, asset_library, profile,
+            )
+            reuse_match, _ = _rank_local_assets(
+                shot, narration_text, catalog, asset_library, profile,
+            )
+            if reuse_group is not None and (
+                reuse_match is None or reuse_group[1] + 5 >= reuse_match[1]
+            ):
+                layers, score, group_id = reuse_group
+                first_layer = layers[0]
+                used_layer_group_ids.add(group_id)
+                used_asset_ids.update(layer.asset_id for layer in layers)
+                used_source_uris.update(
+                    assets_by_id[layer.asset_id].provenance.source_uri
+                    for layer in layers
+                    if layer.asset_id in assets_by_id
+                    and assets_by_id[layer.asset_id].provenance
+                    and assets_by_id[layer.asset_id].provenance.source_uri
+                )
+                resolved.append(ShotVisualResolution(
+                    shot_id=shot.shot_id, scene_id=scene_id, status="selected",
+                    asset_id=first_layer.asset_id, asset_path=first_layer.asset_path,
+                    source="visual-layer-group", match_score=score,
+                    diagnostic=(
+                        f"Reused verified layer group {group_id} because no distinct "
+                        "eligible visual was available for this shot."
+                    ),
+                    visual_layers=layers,
+                ))
+                continue
+            if reuse_match is not None:
+                asset, score = reuse_match
+                used_asset_ids.add(asset.asset_id)
+                if asset.provenance and asset.provenance.source_uri:
+                    used_source_uris.add(asset.provenance.source_uri)
+                resolved.append(ShotVisualResolution(
+                    shot_id=shot.shot_id, scene_id=scene_id, status="selected",
+                    asset_id=asset.asset_id,
+                    asset_path=str(asset_library.resolve_asset_path(asset)),
+                    source=asset.provenance.source if asset.provenance else None,
+                    match_score=score,
+                    diagnostic=(
+                        "Reused a verified local visual because no distinct eligible "
+                        "asset, Commons still or generation provider was available."
+                    ),
+                ))
+                continue
             detail = " ".join(match_diagnostics)
             resolved.append(ShotVisualResolution(
                 shot_id=shot.shot_id,
@@ -646,6 +742,9 @@ def resolve_director_plan_visuals(
             raise ShotVisualAcquisitionError("generation runtime returned an asset without generated-image provenance")
         if not asset_library.verify_asset(asset):
             raise ShotVisualAcquisitionError("generated image failed content verification")
+        used_asset_ids.add(asset.asset_id)
+        if asset.provenance and asset.provenance.source_uri:
+            used_source_uris.add(asset.provenance.source_uri)
         resolved.append(ShotVisualResolution(
             shot_id=shot.shot_id,
             scene_id=scene_id,

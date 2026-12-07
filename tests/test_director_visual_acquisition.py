@@ -385,3 +385,45 @@ def test_commons_import_requires_exact_director_subject_match(tmp_path, monkeypa
     assert imported.provenance is not None
     assert imported.provenance.source == "wikimedia-commons"
     assert imported.provenance.attribution == "NASA — NASA/JPL"
+
+
+def test_prefers_distinct_verified_local_visuals_across_director_shots(tmp_path):
+    script, narration_source, profile, plan = _plan()
+    assert len(plan.shots) >= 2
+    library = VisualAssetLibrary(tmp_path / "library")
+    first = _import_asset(
+        library, tmp_path, asset_id="a-planet-visual", tags=("planet", "gravity"),
+        provenance=AssetProvenance(source="user-upload"),
+    )
+    second = _import_asset(
+        library, tmp_path, asset_id="b-planet-visual", tags=("planet", "gravity"),
+        provenance=AssetProvenance(source="user-upload"),
+    )
+
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True,
+    )
+
+    selected_ids = [item.asset_id for item in result.shots if item.status == "selected"]
+    assert selected_ids[:2] == [first.asset_id, second.asset_id]
+    assert len(selected_ids) == len(set(selected_ids))
+
+
+def test_reuses_verified_visual_only_when_no_distinct_alternative_exists(tmp_path):
+    script, narration_source, profile, plan = _plan()
+    assert len(plan.shots) >= 2
+    library = VisualAssetLibrary(tmp_path / "library")
+    only_asset = _import_asset(
+        library, tmp_path, asset_id="only-planet-visual", tags=("planet", "gravity"),
+        provenance=AssetProvenance(source="user-upload"),
+    )
+
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True,
+    )
+
+    assert all(item.status == "selected" for item in result.shots)
+    assert all(item.asset_id == only_asset.asset_id for item in result.shots)
+    assert any("Reused a verified local visual" in item.diagnostic for item in result.shots[1:])
