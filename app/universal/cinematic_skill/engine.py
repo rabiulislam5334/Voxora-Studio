@@ -1371,6 +1371,38 @@ class XMarker(Item):
 
 
 
+class ScenePlate(Item):
+    """Opaque dark backing plate that owns a scene's whole narration interval.
+
+    Prints, cards, titles and counters sit on the look's board. On the light
+    ``studio``/``paper`` boards that board is the brightest thing in the frame, so
+    the first frames of a still scene (the Print drop-in starts at alpha 0 right
+    after a camera cut) and any desaturated still showed a bare light board, which
+    the final-MP4 QC correctly reports as blank/washed-out. The plate is sized like
+    ``ProceduralScene``'s backdrop (larger than any camera view the builder can
+    request) and uses the same navy, so every timeline interval has a visible,
+    continuous scene background regardless of the look.
+    """
+    z = -5
+    HALF_W, HALF_H = 2700, 1500
+    RGB = (7, 13, 25)
+
+    def __init__(self, x=0.0, y=0.0, t_in=0.0, t_out=None):
+        super().__init__(t_in, t_out, None, False)
+        self.x, self.y = float(x), float(y)
+        self.box = skia.Rect.MakeLTRB(self.x - self.HALF_W, self.y - self.HALF_H,
+                                      self.x + self.HALF_W, self.y + self.HALF_H)
+
+    def bounds(self, res):
+        return self.box
+
+    def draw(self, c, res, t):
+        a = self.fade(t)
+        if a <= 0:
+            return
+        c.drawRect(self.box, paint(self.RGB, a))
+
+
 class ProceduralScene(Item):
     """Full-frame, narration-timed motion graphic used when no verified still exists.
 

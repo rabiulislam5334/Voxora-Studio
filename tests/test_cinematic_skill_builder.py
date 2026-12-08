@@ -24,11 +24,13 @@ from app.universal.cinematic_skill_timing import (
 class FakeFilm:
     def __init__(self, duration, fps, look):
         self.duration, self.fps, self.look = duration, fps, look
-        self.items, self.cam_keys = [], []
+        self.items, self.cam_keys, self.plates = [], [], []
         self.auto_cues = self.auto_whoosh = False
 
     def add(self, item):
-        self.items.append(item)
+        # Backing plates are tracked separately so tests that index scene items by
+        # position keep describing the scene visuals only.
+        (self.plates if isinstance(item, FakePlate) else self.items).append(item)
         return item
 
     def shot(self, t, x, y, zoom, **kwargs):
@@ -39,6 +41,14 @@ class FakeItem:
     def __init__(self, *args, **kwargs):
         self.args = args
         self.kwargs = kwargs
+
+
+class FakePlate(FakeItem):
+    """Backing plate: recorded on the film but not a scene visual."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.t_in = kwargs.get("t_in", 0.0)
+        self.t_out = kwargs.get("t_out", 0.0)
 
 
 class FakePrint(FakeItem):
@@ -66,6 +76,7 @@ def fake_engine():
         Print=FakePrint,
         FilmFrame=FakeItem,
         ProceduralScene=FakeItem,
+        ScenePlate=FakePlate,
     )
 
 

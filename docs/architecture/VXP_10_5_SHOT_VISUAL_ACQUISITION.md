@@ -136,3 +136,26 @@ Each member declares this object in `VisualAsset.metadata`:
 - The manifest records source, licence and attribution for every member and does not expose local file paths.
 
 This is discovery of existing pre-separated artwork, not automatic segmentation, depth estimation, alpha-mask creation or pixel-level subject verification. Invalid/incomplete groups are excluded as a unit; the existing standalone still and procedural fallback paths remain unchanged. Target-PC Skia rendering and performance remain NOT VERIFIED.
+
+## Scene backing plate (Auto Produce blank/washed-out frame fix)
+
+**Symptom.** Auto Produce failed the final-MP4 QC at ~80% with "sustained blank or
+washed-out frames ... part of the timeline has no scene visual" while some Director
+shots used the labelled procedural fallback.
+
+**Root cause.** Only `ProceduralScene` drew its own opaque backdrop. Stills (`Print`),
+cards, titles and counters sat directly on the look's board, which for the default
+`studio` look is bright and colourless. At each procedural -> still camera cut the
+Print drop-in starts at alpha 0, so the first frames were bare board (luma ~153,
+saturation ~5), and desaturated stills left the whole scene light and low-saturation.
+Intermediate renders were not at fault; the QC detector was correct.
+
+**Fix.** `engine.ScenePlate` is an opaque navy plate (same size/colour as the
+procedural backdrop, z below all scene items). `CinematicSkillFilmBuilder` adds one
+for every non-procedural scene over its full interval (`span_start` to `span_end`,
+which already covers lead-in silence and pauses). Every timeline interval now has an
+opaque scene backdrop regardless of look. Visual QC thresholds are unchanged.
+
+**Verification.** `tests/test_cinematic_skill_scene_backing_plate.py` (real Skia
+engine + real FFmpeg QC on an encoded clip). Linux/CI-style verification only; a real
+Windows Auto Produce render is still required before this is marked PC VERIFIED.
