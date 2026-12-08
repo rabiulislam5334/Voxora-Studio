@@ -2,7 +2,7 @@
 
 **Audit baseline:** `main` at `68129e8575ac0cec506b0c3324fd89d349bb3c22` (2026-11-20; historical snapshot).  
 **Post-audit delta:** merged PRs #118 and #119 are recorded in Section 7 against `main` at `93bd796c4c7855a71fd5d75efbbdcf9f395c1201` (2026-11-21).
-**Reconciliation update (2026-12-05):** §8 below cross-references T-61…T-73 to their original specification sections, maps PC-1…PC-13 to `main` at `1911f94`, and corrects earlier statements. Sections 1–7 are preserved as the historical record.  
+**Reconciliation update (2026-12-05):** §8 below cross-references T-61…T-73 to their original specification sections, maps PC-1…PC-13 to `main` at `1911f94`, and corrects earlier statements. Sections 1–7 are preserved as the historical record. **Update (2026-12-08):** §8.6 records the profile-count correction and the reconciliation through PR #183 (`main` at `3ac1057`).
 **Purpose:** Reconcile the current repository against the recovered Rev 0.4 Master Specification and recent merged delivery history.  
 **Audit type:** Source/document/test inventory. This is not a target-PC runtime, performance, visual-quality, or licensing certification.
 
@@ -278,7 +278,7 @@ Source: spec §21.2 (planning direction, not authorization; R-7 is an integratio
 |---|---|---|---|
 | PC-1 Core foundations | R-1; SC-01…SC-10 | **PARTIAL** | Shared project session (#111), timebase TS-01 complete (141,120,000 ticks/s, spec overlay §24.4), engine/capability registry, sequential render graph (#125). SC shapes are decided by owning stages. |
 | PC-2 Persistence and reliability | R-2a (WS-A); R-2b (WS-G/H) | **R-2a bounded; R-2b BLOCKED** | R-2b needs separate authorizations. Untouched. |
-| PC-3 Profiles and asset systems | R-3 (WS-B/C) | **PARTIAL** | `app/universal/profiles/registry.py` implements **6** built-in profiles (`quasivanta`, `veltracis`, `sizzjin`, `drowsehaven`, `rihvaya`, `mindniq`); the planning catalogue defines 14 (CP-01…CP-14, e.g. CP-06 "Niq Exposed" — its mapping to `mindniq` is not verified) and the specification's T-11 refers to "10 IDs" and a provisional WPM table (UD-09). Neither 10 nor 14 is fully implemented, and the 14-profile catalogue has no change request. Asset registry/provenance per T-64/T-65. |
+| PC-3 Profiles and asset systems | R-3 (WS-B/C) | **PARTIAL** | `app/universal/profiles/registry.py` implements **7** built-in profiles (`quasivanta`, `veltracis`, `sizzjin`, `drowsehaven`, `rihvaya`, `mindniq`, `inventions-discoveries`; corrected 2026-12-08, see §8.6); the planning catalogue defines 14 (CP-01…CP-14, e.g. CP-06 "Niq Exposed" — its mapping to `mindniq` is not verified) and the specification's T-11 refers to "10 IDs" and a provisional WPM table (UD-09). Whether the registry's profiles cover the 10 IDs of T-11 or the 14 catalogue entries has not been verified, and the 14-profile catalogue has no change request. Asset registry/provenance per T-64/T-65. |
 | PC-4 Script Intelligence | R-3 (WS-D) | **PARTIAL** | Deterministic storyboard diagnostics; the 10 historical codes are unmapped; thresholds UD-10 open (Appendix B: Blocked). |
 | PC-5 Scene Planning and Director | R-4 (WS-E) | **PARTIAL** | `production_director.py` is deterministic; UD-04/UD-11 formulas unresolved; built before those decisions were recorded. |
 | PC-6 Timeline foundation | R-5 (WS-I) | **NOT STARTED as an editor; foundations exist** | Canonical timebase, composition timelines. Retained and deferred per CR-0.4-02; waits on TS-05, TS-10. |
@@ -317,9 +317,23 @@ Statuses are for the *capability*; none is claimed complete. The mandatory decla
 | §2A 2.5D "no parallax renderer" | Parallax adapter and Film integration exist (#170–#172) but require pre-separated layers. |
 | R-7 treated as delivered progress | Appendix B lists R-7 as Blocked on R-3/R-4/R-5; the vertical slice bypasses PC-6 and PC-9 and had no change-control record (CR-0.4-03 proposed). |
 | SD.cpp provider (#103) | Predates the UD-17 feasibility study required for R-11; flagged, not changed. |
-| 2026-12-05 read-only report: "main has 14 profiles" | Incorrect. Code has 6 built-in profiles; 14 is the planning catalogue (CP-01…CP-14). |
+| 2026-12-05 read-only report: "main has 14 profiles" | Incorrect. Code has 7 built-in profiles (this row originally said 6; corrected 2026-12-08, §8.6); 14 is the planning catalogue (CP-01…CP-14). |
 | Rev 0.4 treated as settled | Rev 0.4 is a draft rebaseline whose review checklist is not recorded as complete; owner confirmation of which FINAL decisions are approved is outstanding. |
 
 ### 8.5 Authorization status after this reconciliation
 
 **Approved (owner, 2026-12-05):** CR-0.4-01 (five permanent visual dimensions), CR-0.4-02 (R-5 retained; manual timeline never a prerequisite of Auto Produce), the VXP-00.4/00.5 documentation close-out and Phase B captions. **Proposed only:** CR-0.4-03, -04, -05. **Still not authorized:** TS spikes (TS-02…TS-11), R-2b Windows Lock Spike, Fix-A, PR #1 governance, renderer selection, any mandatory paid/cloud service, any new project schema.
+
+### 8.6 Reconciliation addendum through PR #183 (2026-12-08, `main` at `3ac1057`)
+
+Documentation only. No source, schema, dependency or renderer-selection change; CR-0.4-01 and CR-0.4-02 remain approved; CR-0.4-03, -04 and -05 remain PROPOSED and unapplied.
+
+| Item | Evidence | Result |
+|---|---|---|
+| Built-in profile count | `len(BUILTIN_PROFILE_REGISTRY.profile_ids)` evaluated on `3ac1057` returns 7: `quasivanta`, `veltracis`, `sizzjin`, `drowsehaven`, `rihvaya`, `mindniq`, `inventions-discoveries`. The same file at `1911f94` also contains 7 `"profile_id"` entries; `inventions-discoveries` entered with the registry commit `5d16abb` (2026-11-18). `tests/test_builtin_profile_registry.py` lists both IDs; `tests/test_profile_snapshots.py` uses both | **7 is correct. The earlier "6" (§8.2, §8.4) was a miscount, not a later addition.** The registry has 7 built-in profiles and the planning catalogue has 14 entries (CP-01…CP-14); the exact profile-to-catalogue mapping (including CP-06 "Niq Exposed" to `mindniq`, and `inventions-discoveries`) and the remaining catalogue coverage are not fully verified |
+| PRs after the 2026-12-05 baseline | #174–#183 merged on `main` (README §5.1a rows added). #174 is the prior close-out PR itself | Registry now covers #80–#183; per-PR CI NOT independently verified |
+| Open PRs | #28, #110, #138, #144 (README §5.1a table). PROVISIONAL: inferred from `refs/pull/*/merge` refs because the GitHub API was rate-limited; not verified through the GitHub UI or API; not closed or modified | #110: UNRESOLVED pending owner review (the earlier "superseded by #111" claim is not confirmed; its test names are absent from `main`); #138: unmerged TS-02 Remotion licence documentation, not reviewed here; #144: purpose overlaps merged #161, supersession not verified; #28: docs-only, 170 commits behind `main` |
+| Test evidence | Linux local run, 2026-12-08: 1526 passed, 7 skipped (5 `tkinter`-dependent UI test files excluded in a headless sandbox; `skia` not installed, so Skia-gated render tests skip) | Not Windows CI; not target-PC verification |
+| GitHub Actions | `.github/workflows/tests.yml` defines Ubuntu and Windows pytest jobs. Run results for #174–#183 were not obtainable | UNVERIFIED |
+| Target PC | No Windows 10 / i5-8250U run of any #174–#183 change recorded | NOT STARTED |
+| Five dimensions (§8.3) | Unchanged by #174–#183: #177/#178/#179–#181 add 2D motion ingredients only; no 3D/4D contract, no routing/declaration/diagnostic layer | 3D/4D NOT STARTED; routing contract NOT STARTED |
