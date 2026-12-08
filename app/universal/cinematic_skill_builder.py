@@ -722,6 +722,12 @@ class CinematicSkillFilmBuilder:
                 if hold_time > last_key[0] + 1e-6:
                     key(hold_time, *last_key[1:])
 
+            # Every scene owns an opaque backdrop for its whole interval. Procedural
+            # scenes draw their own; stills, cards, titles and counters get a plate so
+            # the light board never shows at the camera cut or around a desaturated still.
+            if not (shot.kind in visual_kinds and not shot.visual_layers and shot.image_path is None):
+                film.add(engine.ScenePlate(x=x, y=y, t_in=span_start, t_out=span_end))
+
             if shot.kind in visual_kinds:
                 if shot.visual_layers:
                     layers = tuple(shot.visual_layers)
