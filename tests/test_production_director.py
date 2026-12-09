@@ -165,3 +165,33 @@ def test_director_prefers_specific_subject_phrase_and_does_not_invent_one():
     unknown_shot = ProductionDirector().create_plan(unknown, profile()).shots[0]
     assert unknown_shot.visual_subject is None
     assert "Primary visual subject" not in unknown_shot.visual_prompt
+
+
+def test_director_carries_one_unambiguous_named_subject_into_opening_hook():
+    source = segment_narration(
+        "Imagine sending a machine into the darkness. "
+        "Years later, Voyager 1 crossed the edge of interstellar space.",
+        source_id="voyager-script-context",
+        total_duration_ms=9000,
+    )
+    plan = ProductionDirector().create_plan(source, profile())
+
+    assert len(plan.shots) >= 2
+    assert plan.shots[0].visual_subject == "Voyager 1"
+    assert "exact phrase from script context" in plan.shots[0].visual_prompt
+    assert plan.shots[1].visual_subject == "Voyager 1"
+    assert "exact phrase from narration" in plan.shots[1].visual_prompt
+
+
+def test_director_does_not_propagate_when_script_has_multiple_named_subjects():
+    source = segment_narration(
+        "Imagine sending a machine into the darkness. "
+        "Voyager 1 left Earth. Later, James Webb observed distant galaxies.",
+        source_id="ambiguous-script-context",
+        total_duration_ms=9000,
+    )
+    plan = ProductionDirector().create_plan(source, profile())
+
+    assert plan.shots[0].visual_subject is None
+    assert plan.shots[1].visual_subject == "Voyager 1"
+    assert plan.shots[2].visual_subject == "James Webb"
