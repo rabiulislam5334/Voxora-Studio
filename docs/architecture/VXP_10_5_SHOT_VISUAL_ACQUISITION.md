@@ -178,15 +178,15 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - A clip is never looped, slowed or frozen; a shorter clip is not selected and the shot keeps its still/procedural fallback.
 - Clips play from their first frame; no in-point selection, motion tracking, colour matching, transitions or caption overlay on footage shots.
 - The Film's own overlays on a clip shot (captions burned by the Film, if any) are replaced by the clip; sidecar captions are unaffected.
-- The merged PR #185 slice does not itself search or download video. Automatic Commons video acquisition is tracked separately below (PR #186 candidate); until that change merges, network acquisition remains still-image Commons only.
+- PR #186 adds the separate opt-in Commons video search/download path described below; the #185 local-video slice itself does not perform network acquisition.
 - A matching tag does not prove a clip depicts the claimed subject; user-supplied licence metadata is not verified.
 - Rotated phone video: stored dimensions are the coded size; the cover-scale step is dimension-agnostic, but rotation metadata handling was not tested.
 - 2D/2.5D/3D/4D/Hybrid are not changed; this is a real-footage path usable inside later hybrid scenes.
 - Target-PC performance (i5-8250U, 8 GB) is unmeasured. Compositing re-encodes the full film once (libx264, CRF 18, preset fast).
 
-## Automatic Wikimedia Commons video-footage acquisition (PR #186 candidate)
+## Automatic Wikimedia Commons video-footage acquisition (PR #186 merged as `1b2fcd8`)
 
-**Status:** IMPLEMENTED on branch `feat/vxp10-5-commons-video-acquisition`; CI PENDING; target-PC verification NOT STARTED.
+**Status:** IMPLEMENTED; CI VERIFIED on Ubuntu + Windows (workflow run `48262396656`); target-PC verification NOT STARTED.
 
 ### Acquisition path
 
@@ -216,3 +216,12 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 The existing local image/video ranking now adds a bounded resolution suitability bonus after semantic eligibility and relevance scoring. It uses the stored asset dimensions and the actual Auto Produce output dimensions, estimates retained pixels after a cover-crop to the output aspect ratio, and prefers a higher-resolution source when semantic relevance is otherwise equal. Exact script-subject relevance remains stronger than this quality bonus.
 
 This is a ranking improvement only. It does not sharpen or upscale media, inspect blur/compression, recognize image contents, guarantee a high-resolution match, or replace the need for genuine footage and animated scene production. Existing fallback and provenance rules remain unchanged.
+
+
+## Output-resolution-aware source ranking (VXP-10.5 quality refinement)
+
+**Status:** IN PROGRESS on branch `fix/visual-asset-resolution-ranking`; CI PENDING; target-PC visual acceptance NOT STARTED.
+
+The existing per-shot local image/video ranking adds a bounded source-pixel suitability score using stored asset dimensions, the requested Auto Produce output dimensions and the aspect-ratio crop retention. A sharper eligible source is preferred when semantic relevance is otherwise equal; exact script-subject relevance remains stronger.
+
+This score does not sharpen media, detect blur/compression, recognize image contents, or guarantee that a high-resolution match exists. It changes selection only; provenance, consent and unresolved-shot fallback behavior remain unchanged.
