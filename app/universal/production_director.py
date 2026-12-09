@@ -190,6 +190,37 @@ def _extract_visual_subject(text: str) -> Optional[str]:
     return min(matches)[2] if matches else None
 
 
+# These multiword named entities are safe to carry across narration units when
+# the complete script contains exactly one distinct candidate. Generic nouns
+# such as "planet" or "spacecraft" are deliberately excluded: they are too
+# ambiguous to establish a script-wide subject.
+_SCRIPT_CONTEXT_SUBJECT_PHRASES = (
+    "voyager 1", "voyager 2", "flight 19", "area 51", "apollo 11",
+    "amazon rainforest", "amazon river", "great barrier reef", "milky way",
+    "james webb", "mars rover", "berlin wall", "silk road", "ancient egypt",
+    "moon landing", "world war", "titanic",
+)
+
+
+def _extract_script_context_subject(text: str) -> Optional[str]:
+    """Return a verbatim named subject only when the whole script is unambiguous.
+
+    This lets an opening hook such as "Imagine sending a machine into the
+    darkness" inherit a later explicit subject such as "Voyager 1". If the
+    script contains two or more distinct named subjects, no global subject is
+    inferred; each narration unit must stand on its own.
+    """
+    matches = []
+    distinct = set()
+    for phrase in _SCRIPT_CONTEXT_SUBJECT_PHRASES:
+        for match in re.finditer(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.IGNORECASE):
+            distinct.add(phrase)
+            matches.append((match.start(), -len(phrase), match.group(0)))
+    if len(distinct) != 1 or not matches:
+        return None
+    return min(matches)[2]
+
+
 def _matches(text: str, term: str) -> int:
     pattern = r"(?<!\w)" + re.escape(term) + r"(?!\w)"
     return len(re.findall(pattern, text, flags=re.IGNORECASE))
@@ -275,17 +306,22 @@ class ProductionDirector:
         policy = " ".join(dict.fromkeys(policy_lines))
         shots = []
         unit_by_id = {unit.unit_id: unit for unit in source.units}
+        script_context_subject = _extract_script_context_subject(source.text)
         for index, beat in enumerate(timing_proposal.beats, start=1):
             unit = unit_by_id[beat.narration_unit_ids[0]]
             narration_text = source.text_for_unit(unit).strip()
             intent, shot_type, confidence, rationale, cues = _classify(narration_text)
-            visual_subject = _extract_visual_subject(narration_text)
+            local_visual_subject = _extract_visual_subject(narration_text)
+            visual_subject = local_visual_subject or script_context_subject
             prompt_parts = [
                 f"{shot_type.replace('_', ' ')} visual for: {narration_text}",
                 f"Visual language: {style_family}.",
             ]
             if visual_subject:
-                prompt_parts.append(f"Primary visual subject (exact phrase from narration): {visual_subject}.")
+                subject_scope = "narration" if local_visual_subject else "script context"
+                prompt_parts.append(
+                    f"Primary visual subject (exact phrase from {subject_scope}): {visual_subject}."
+                )
             if style_tags:
                 prompt_parts.append("Style tags: " + ", ".join(style_tags) + ".")
             if policy:
