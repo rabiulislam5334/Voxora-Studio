@@ -366,6 +366,7 @@ class WikimediaCommonsAcquirer:
         library: VisualAssetLibrary,
         *,
         allow_network: bool = False,
+        min_duration_s: float = 1.0,
     ) -> VisualAsset:
         """Stream, probe and import one Commons video without buffering it in RAM."""
         if allow_network is not True:
@@ -386,6 +387,8 @@ class WikimediaCommonsAcquirer:
             raise WikimediaCommonsError("Unsupported Commons video container")
         if result.size_bytes <= 0 or result.size_bytes > 500 * 1024 * 1024:
             raise WikimediaCommonsError("Commons video size is outside the supported limit")
+        if isinstance(min_duration_s, bool) or not isinstance(min_duration_s, (int, float)) or not 1.0 <= min_duration_s <= 600.0:
+            raise WikimediaCommonsError("min_duration_s must be between 1 and 600 seconds")
 
         temporary_path: Path | None = None
         try:
@@ -438,7 +441,7 @@ class WikimediaCommonsAcquirer:
             )
             return library.import_video_file(
                 temporary_path,
-                validator=make_video_validator(self.ffmpeg, limits=VideoClipLimits(max_bytes=500 * 1024 * 1024)),
+                validator=make_video_validator(self.ffmpeg, limits=VideoClipLimits(max_bytes=500 * 1024 * 1024, min_duration_s=float(min_duration_s))),
                 tags=(result.search_query,),
                 provenance=provenance,
                 max_bytes=500 * 1024 * 1024,
