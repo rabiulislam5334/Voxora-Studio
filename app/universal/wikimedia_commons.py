@@ -1,4 +1,4 @@
-"""Opt-in Wikimedia Commons still-image search and licensed import.
+"""Opt-in Wikimedia Commons still-image and video search with licensed, provenance-preserving import.
 
 Network access is never attempted unless the caller explicitly sets
 allow_network=True. Search results are filtered to conservative reusable
@@ -278,7 +278,7 @@ class WikimediaCommonsAcquirer:
             "gsrnamespace": "6",
             "gsrlimit": str(limit),
             "prop": "imageinfo",
-            "iiprop": "url|size|mime|extmetadata|duration",
+            "iiprop": "url|size|mime|mediatype|extmetadata",
             "iiextmetadatafilter": (
                 "LicenseShortName|LicenseUrl|UsageTerms|Artist|Credit|Attribution|ImageDescription"
             ),
