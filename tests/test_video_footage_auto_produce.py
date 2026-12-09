@@ -240,15 +240,17 @@ def test_commons_video_search_filters_rights_and_media_type(monkeypatch):
         "1": page("File:Voyager.webm", "https://upload.wikimedia.org/a/voyager.webm", "video/webm", "Public domain"),
         "2": page("File:NC.webm", "https://upload.wikimedia.org/a/nc.webm", "video/webm", "CC BY-NC 4.0"),
         "3": page("File:Still.jpg", "https://upload.wikimedia.org/a/still.jpg", "image/jpeg", "Public domain"),
+        "4": page("File:Voyager.ogv", "https://upload.wikimedia.org/a/voyager.ogv", "video/ogg", "Public domain"),
     }}}).encode("utf-8")
     monkeypatch.setattr(wikimedia_commons, "_read_url", lambda *args, **kwargs: payload)
     acquirer = WikimediaCommonsAcquirer()
     with pytest.raises(WikimediaCommonsError, match="consent"):
         acquirer.search_videos("Voyager 1")
     results = acquirer.search_videos("Voyager 1", allow_network=True)
-    assert len(results) == 1
+    assert len(results) == 2
     assert results[0].title == "File:Voyager.webm"
     assert results[0].media_type == "video/webm" and results[0].extension == ".webm"
+    assert results[1].media_type == "video/ogg" and results[1].extension == ".ogv"
     assert results[0].attribution == "Archive"
 
 
