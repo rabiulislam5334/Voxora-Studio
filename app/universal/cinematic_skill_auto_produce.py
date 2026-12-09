@@ -673,7 +673,7 @@ class CinematicSkillAutoProduceWorkflow:
                         )
                     except Exception:
                         has_video_assets = False
-                    if has_video_assets:
+                    if has_video_assets or allow_commons_acquisition:
                         total_for_spans = max(1, math.ceil(float(doc.duration) * fps - 1e-9))
                         try:
                             measured_spans = director_shot_spans(director_shots, doc)
