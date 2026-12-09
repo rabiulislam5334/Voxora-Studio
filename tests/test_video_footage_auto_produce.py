@@ -26,6 +26,7 @@ from app.universal.video_footage_auto_produce import (
     director_shot_spans,
 )
 from app.universal.visual_assets import AssetProvenance
+from app.universal.wikimedia_commons import CommonsVideoResult, WikimediaCommonsAcquirer
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
@@ -210,6 +211,62 @@ def test_generated_and_unlicensed_clips_are_never_footage(tmp_path):
     res2 = _resolve(tmp_path, library2, bundle, shot_durations={shot0: 2.0})
     assert res2.shots[0].asset_id is None
 
+
+def test_opted_in_commons_footage_is_acquired_before_still_fallback(tmp_path, monkeypatch):
+    script, source, profile, plan = _plan()
+    library = _library(tmp_path)
+    clip = _make(tmp_path / "commons-planet.webm", "testsrc2", seconds=4, size="640x360")
+    subject = plan.shots[0].visual_subject or "planet"
+    result = CommonsVideoResult(
+        title=f"File:{subject.replace(' ', '_')}_orbit.webm", description=subject,
+        creator="Creator", credit="Credit", license_short_name="CC BY 4.0",
+        license_url="https://creativecommons.org/licenses/by/4.0/", usage_terms="CC BY 4.0",
+        attribution="Creator — Credit",
+        file_page_url="https://commons.wikimedia.org/wiki/File:Planet_orbit.webm",
+        download_url="https://upload.wikimedia.org/wikipedia/commons/a/a/Planet.webm",
+        media_type="video/webm", extension=".webm", size_bytes=1234, search_query=subject,
+    )
+    searches = []
+
+    def fake_search(self, query, *, allow_network=False, limit=8):
+        searches.append((query, allow_network, limit))
+        return (result,)
+
+    def fake_import(self, candidate, target_library, *, allow_network=False, min_duration_s=1.0):
+        assert candidate is result and allow_network is True
+        assert min_duration_s >= 1.0
+        return _import_clip(target_library, clip, asset_id="commons-planet", source="wikimedia-commons")
+
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search_videos", fake_search)
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "import_video_result", fake_import)
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search", lambda *args, **kwargs: ())
+    acquirer = WikimediaCommonsAcquirer(ffmpeg=_FFmpeg())
+    shot_id = plan.shots[0].shot_id
+    resolved = _resolve(
+        tmp_path, library, (script, source, profile, plan),
+        commons_acquirer=acquirer, allow_commons_acquisition=True,
+        shot_durations={shot_id: 3.0},
+    )
+    first = resolved.shots[0]
+    assert searches == [(subject, True, 8)]
+    assert first.status == "selected" and first.media_kind == "video"
+    assert first.source == "wikimedia-commons" and first.asset_id == "commons-planet"
+    imported = next(item for item in library.load_catalog().assets if item.asset_id == "commons-planet")
+    assert imported.provenance.source == "wikimedia-commons"
+    assert imported.provenance.attribution == "Jane Doe"
+
+
+def test_commons_video_search_is_not_called_without_explicit_consent(tmp_path, monkeypatch):
+    bundle = _plan()
+    library = _library(tmp_path)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Commons video search must remain disabled without consent")
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search_videos", forbidden)
+    result = _resolve(
+        tmp_path, library, bundle, commons_acquirer=WikimediaCommonsAcquirer(ffmpeg=_FFmpeg()),
+        allow_commons_acquisition=False, shot_durations={bundle[3].shots[0].shot_id: 2.0},
+    )
+    assert all(item.media_kind == "image" for item in result.shots)
 
 def test_video_assets_are_never_ranked_as_stills(tmp_path):
     bundle = _plan()
