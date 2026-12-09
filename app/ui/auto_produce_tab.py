@@ -145,7 +145,7 @@ class AutoProduceTab(ttk.Frame):
         ttk.Label(
             info,
             text="When enabled, Voxora searches for matching video footage first when shot timing permits, then still images. Only short subject terms derived from the Director plan/narration are sent to Wikimedia Commons; "
-                 "your full script and narration audio are not uploaded. Imported images retain source and licence details.",
+                 "your full script and narration audio are not uploaded. Imported media retains source and licence details.",
             style="Muted.TLabel", wraplength=880, justify="left",
         ).pack(anchor="w", pady=(3, 0))
 
@@ -331,9 +331,9 @@ class AutoProduceTab(ttk.Frame):
         if allow_commons_acquisition and not messagebox.askyesno(
             "Allow Wikimedia Commons acquisition?",
             "Voxora will send short visual-subject search terms to Wikimedia Commons and may download "
-            "matching still images for shots without a suitable local asset. Your full script and narration "
+            "matching licensed video footage or still images for shots without a suitable local asset. Your full script and narration "
             "audio are not uploaded. Imported media keeps source, creator, attribution and licence metadata. "
-            "Search relevance is not proof of factual accuracy; review documentary images before publishing. "
+            "Search relevance is not proof of factual accuracy; review documentary media before publishing. "
             "Continue?",
             parent=self,
         ):
