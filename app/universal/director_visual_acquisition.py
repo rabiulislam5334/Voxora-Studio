@@ -476,6 +476,66 @@ def _acquire_commons_still(
     return None
 
 
+def _acquire_commons_video(
+    shot: DirectorShot,
+    narration_text: str,
+    measured_duration: float,
+    *,
+    acquirer: WikimediaCommonsAcquirer,
+    library: VisualAssetLibrary,
+    profile: ChannelProfile,
+    cancel=None,
+    exclude_source_uris: frozenset[str] = frozenset(),
+) -> Optional[VisualAsset]:
+    """Acquire genuine Commons footage only when metadata matches and duration validates."""
+    if not 1.0 <= measured_duration <= 600.0:
+        return None
+    subject = shot.visual_subject.strip() if isinstance(shot.visual_subject, str) else ""
+    tokens = [
+        token for token in re.findall(r"[a-z0-9]{3,}", narration_text.casefold())
+        if token not in _STOP_WORDS
+    ]
+    query = subject or " ".join(dict.fromkeys(tokens[:4]))
+    if not query:
+        return None
+    try:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
+        candidates = acquirer.search_videos(query, allow_network=True, limit=8)
+        if cancel is not None:
+            cancel.raise_if_cancelled()
+    except (WikimediaCommonsError, OSError, ValueError):
+        return None
+
+    for candidate in candidates:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
+        if (
+            candidate.file_page_url in exclude_source_uris
+            or not _commons_result_matches_shot(candidate, shot, narration_text)
+        ):
+            continue
+        try:
+            asset = acquirer.import_video_result(
+                candidate, library, allow_network=True,
+                min_duration_s=max(1.0, measured_duration),
+            )
+        except (WikimediaCommonsError, AssetImportError, OSError, ValueError):
+            # A corrupt or too-short result must not prevent trying later candidates.
+            continue
+        if (
+            asset.kind != "video"
+            or not library.verify_asset(asset)
+            or not _rights_eligible(asset)
+            or not _profile_eligible(asset, profile.profile_id)
+            or float(asset.metadata.get("duration_s", 0.0)) < measured_duration
+        ):
+            continue
+        library.resolve_asset_path(asset)
+        return asset
+    return None
+
+
 def resolve_director_plan_visuals(
     plan: DirectorPlan,
     *,
@@ -621,6 +681,39 @@ def resolve_director_plan_visuals(
                 ),
             ))
             continue
+        # Search opted-in Commons footage before still-image fallbacks. The measured
+        # shot span is mandatory, and CHARACTER_ACTION uses its dedicated rig path.
+        if (
+            video_match is None
+            and allow_commons_acquisition
+            and commons_acquirer is not None
+            and measured is not None
+            and not isinstance(measured, bool)
+            and isinstance(measured, (int, float))
+            and measured > 0
+            and shot.intent is not DirectorIntent.CHARACTER_ACTION
+        ):
+            asset = _acquire_commons_video(
+                shot, narration_text, float(measured),
+                acquirer=commons_acquirer, library=asset_library, profile=profile,
+                cancel=cancel, exclude_source_uris=frozenset(used_source_uris),
+            )
+            if asset is not None:
+                used_asset_ids.add(asset.asset_id)
+                if asset.provenance and asset.provenance.source_uri:
+                    used_source_uris.add(asset.provenance.source_uri)
+                resolved.append(ShotVisualResolution(
+                    shot_id=shot.shot_id, scene_id=scene_id, status="selected",
+                    asset_id=asset.asset_id,
+                    asset_path=str(asset_library.resolve_asset_path(asset)),
+                    source="wikimedia-commons", match_score=25, media_kind="video",
+                    diagnostic=(
+                        "Automatically acquired and validated a subject-matched Wikimedia Commons video "
+                        f"clip ({float(asset.metadata.get('duration_s', 0.0)):.2f}s) for a "
+                        f"{float(measured):.2f}s shot. Review the file page, attribution and factual context."
+                    ),
+                ))
+                continue
         if group_match is not None and (
             match is None or group_match[1] + 5 >= match[1]
         ):

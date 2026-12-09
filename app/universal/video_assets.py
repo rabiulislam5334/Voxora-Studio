@@ -15,10 +15,11 @@ VIDEO_EXTENSIONS = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
     ".webm": "video/webm",
+    ".ogv": "video/ogg",
     ".mkv": "video/x-matroska",
 }
 _FORMAT_FAMILIES = {
-    ".mp4": "mov", ".mov": "mov", ".webm": "matroska", ".mkv": "matroska",
+    ".mp4": "mov", ".mov": "mov", ".webm": "matroska", ".ogv": "ogg", ".mkv": "matroska",
 }
 
 

@@ -1,9 +1,12 @@
 """Focused tests for the VXP-10.5 real video-footage slice (real FFmpeg)."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,6 +29,9 @@ from app.universal.video_footage_auto_produce import (
     director_shot_spans,
 )
 from app.universal.visual_assets import AssetProvenance
+from app.universal.wikimedia_commons import (
+    CommonsVideoResult, WikimediaCommonsAcquirer, WikimediaCommonsError,
+)
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
@@ -210,6 +216,147 @@ def test_generated_and_unlicensed_clips_are_never_footage(tmp_path):
     res2 = _resolve(tmp_path, library2, bundle, shot_durations={shot0: 2.0})
     assert res2.shots[0].asset_id is None
 
+
+def test_commons_video_search_filters_rights_and_media_type(monkeypatch):
+    from app.universal import wikimedia_commons
+    def page(title, url, mime, license_name, size=1000):
+        return {
+            "title": title,
+            "imageinfo": [{
+                "url": url, "mime": mime, "size": size, "sha1": "0" * 40,
+                "descriptionurl": "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_"),
+                "extmetadata": {
+                    "LicenseShortName": {"value": license_name},
+                    "LicenseUrl": {"value": "https://creativecommons.org/publicdomain/mark/1.0/"},
+                    "UsageTerms": {"value": license_name},
+                    "Artist": {"value": "Archive"},
+                    "Credit": {"value": "Archive"},
+                    "Attribution": {"value": "Archive"},
+                    "ImageDescription": {"value": "Voyager 1 spacecraft"},
+                },
+            }],
+        }
+    payload = json.dumps({"query": {"pages": {
+        "1": page("File:Voyager.webm", "https://upload.wikimedia.org/a/voyager.webm", "video/webm", "Public domain"),
+        "2": page("File:NC.webm", "https://upload.wikimedia.org/a/nc.webm", "video/webm", "CC BY-NC 4.0"),
+        "3": page("File:Still.jpg", "https://upload.wikimedia.org/a/still.jpg", "image/jpeg", "Public domain"),
+        "4": page("File:Voyager.ogv", "https://upload.wikimedia.org/a/voyager.ogv", "video/ogg", "Public domain"),
+    }}}).encode("utf-8")
+    monkeypatch.setattr(wikimedia_commons, "_read_url", lambda *args, **kwargs: payload)
+    acquirer = WikimediaCommonsAcquirer()
+    with pytest.raises(WikimediaCommonsError, match="consent"):
+        acquirer.search_videos("Voyager 1")
+    results = acquirer.search_videos("Voyager 1", allow_network=True)
+    assert len(results) == 2
+    assert results[0].title == "File:Voyager.webm"
+    assert results[0].media_type == "video/webm" and results[0].extension == ".webm"
+    assert results[1].media_type == "video/ogg" and results[1].extension == ".ogv"
+    assert results[0].attribution == "Archive"
+
+
+def test_commons_video_import_streams_and_validates_download(tmp_path, monkeypatch):
+    from app.universal import wikimedia_commons
+    source = _make(tmp_path / "source.mp4", "testsrc2", seconds=3)
+    payload = source.read_bytes()
+    class Response:
+        headers = {"Content-Length": str(len(payload))}
+        def __init__(self):
+            self.offset = 0
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def geturl(self):
+            return "https://upload.wikimedia.org/wikipedia/commons/source.mp4"
+        def read(self, size=-1):
+            if size < 0:
+                size = len(payload) - self.offset
+            chunk = payload[self.offset:self.offset + size]
+            self.offset += len(chunk)
+            return chunk
+    monkeypatch.setattr(wikimedia_commons, "urlopen", lambda request, timeout: Response())
+    result = CommonsVideoResult(
+        title="File:Planet orbit.mp4", description="Planet orbit", creator="Archive",
+        credit="Archive", license_short_name="Public domain",
+        license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+        usage_terms="Public domain", attribution="Archive",
+        file_page_url="https://commons.wikimedia.org/wiki/File:Planet_orbit.mp4",
+        download_url="https://upload.wikimedia.org/wikipedia/commons/source.mp4",
+        media_type="video/mp4", extension=".mp4", size_bytes=len(payload),
+        sha1=hashlib.sha1(payload).hexdigest(), search_query="planet orbit",
+    )
+    library = _library(tmp_path)
+    asset = WikimediaCommonsAcquirer(ffmpeg=_FFmpeg()).import_video_result(
+        result, library, allow_network=True, min_duration_s=2.0,
+    )
+    assert asset.kind == "video" and asset.media_type == "video/mp4"
+    assert asset.metadata["duration_s"] == pytest.approx(3.0, abs=0.2)
+    assert asset.provenance.source == "wikimedia-commons"
+    assert library.verify_asset(asset)
+
+    wrong_hash = replace(result, sha1="0" * 40)
+    rejected_library = _library(tmp_path / "wrong-hash")
+    with pytest.raises(WikimediaCommonsError, match="SHA-1"):
+        WikimediaCommonsAcquirer(ffmpeg=_FFmpeg()).import_video_result(
+            wrong_hash, rejected_library, allow_network=True, min_duration_s=2.0,
+        )
+    assert rejected_library.load_catalog().assets == ()
+
+def test_opted_in_commons_footage_is_acquired_before_still_fallback(tmp_path, monkeypatch):
+    script, source, profile, plan = _plan()
+    library = _library(tmp_path)
+    clip = _make(tmp_path / "commons-planet.mp4", "testsrc2", seconds=4, size="640x360")
+    subject = plan.shots[0].visual_subject or "planet"
+    result = CommonsVideoResult(
+        title=f"File:{subject.replace(' ', '_')}_orbit.webm", description=subject,
+        creator="Creator", credit="Credit", license_short_name="CC BY 4.0",
+        license_url="https://creativecommons.org/licenses/by/4.0/", usage_terms="CC BY 4.0",
+        attribution="Creator — Credit",
+        file_page_url="https://commons.wikimedia.org/wiki/File:Planet_orbit.webm",
+        download_url="https://upload.wikimedia.org/wikipedia/commons/a/a/Planet.webm",
+        media_type="video/webm", extension=".webm", size_bytes=1234, sha1="0" * 40, search_query=subject,
+    )
+    searches = []
+
+    def fake_search(self, query, *, allow_network=False, limit=8):
+        searches.append((query, allow_network, limit))
+        return (result,)
+
+    def fake_import(self, candidate, target_library, *, allow_network=False, min_duration_s=1.0):
+        assert candidate is result and allow_network is True
+        assert min_duration_s >= 1.0
+        return _import_clip(target_library, clip, asset_id="commons-planet", source="wikimedia-commons")
+
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search_videos", fake_search)
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "import_video_result", fake_import)
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search", lambda *args, **kwargs: ())
+    acquirer = WikimediaCommonsAcquirer(ffmpeg=_FFmpeg())
+    shot_id = plan.shots[0].shot_id
+    resolved = _resolve(
+        tmp_path, library, (script, source, profile, plan),
+        commons_acquirer=acquirer, allow_commons_acquisition=True,
+        shot_durations={shot_id: 3.0},
+    )
+    first = resolved.shots[0]
+    assert searches == [(subject, True, 8)]
+    assert first.status == "selected" and first.media_kind == "video"
+    assert first.source == "wikimedia-commons" and first.asset_id == "commons-planet"
+    imported = next(item for item in library.load_catalog().assets if item.asset_id == "commons-planet")
+    assert imported.provenance.source == "wikimedia-commons"
+    assert imported.provenance.attribution == "Jane Doe"
+
+
+def test_commons_video_search_is_not_called_without_explicit_consent(tmp_path, monkeypatch):
+    bundle = _plan()
+    library = _library(tmp_path)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Commons video search must remain disabled without consent")
+    monkeypatch.setattr(WikimediaCommonsAcquirer, "search_videos", forbidden)
+    result = _resolve(
+        tmp_path, library, bundle, commons_acquirer=WikimediaCommonsAcquirer(ffmpeg=_FFmpeg()),
+        allow_commons_acquisition=False, shot_durations={bundle[3].shots[0].shot_id: 2.0},
+    )
+    assert all(item.media_kind == "image" for item in result.shots)
 
 def test_video_assets_are_never_ranked_as_stills(tmp_path):
     bundle = _plan()

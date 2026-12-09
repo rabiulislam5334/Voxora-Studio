@@ -161,9 +161,9 @@ engine + real FFmpeg QC on an encoded clip). Linux/CI-style verification only; a
 Windows Auto Produce render is still required before this is marked PC VERIFIED.
 
 
-## Real video-footage vertical slice (local licensed clips; PR candidate)
+## Real video-footage vertical slice (PR #185 merged)
 
-**Status:** IMPLEMENTED in the branch; Linux local tests only. CI (Ubuntu/Windows) and target-PC verification are NOT STARTED.
+**Status:** IMPLEMENTED; CI VERIFIED on Ubuntu + Windows (workflow run `48259007282`); target-PC verification NOT STARTED.
 
 ### What it does
 
@@ -177,8 +177,32 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - A clip is never looped, slowed or frozen; a shorter clip is not selected and the shot keeps its still/procedural fallback.
 - Clips play from their first frame; no in-point selection, motion tracking, colour matching, transitions or caption overlay on footage shots.
 - The Film's own overlays on a clip shot (captions burned by the Film, if any) are replaced by the clip; sidecar captions are unaffected.
-- This slice does not search or download video. Wikimedia Commons acquisition remains stills-only, and no stock-video provider is integrated. Network access is unchanged (opt-in, still-image Commons only).
+- The merged PR #185 slice does not itself search or download video. Automatic Commons video acquisition is tracked separately below (PR #186 candidate); until that change merges, network acquisition remains still-image Commons only.
 - A matching tag does not prove a clip depicts the claimed subject; user-supplied licence metadata is not verified.
 - Rotated phone video: stored dimensions are the coded size; the cover-scale step is dimension-agnostic, but rotation metadata handling was not tested.
 - 2D/2.5D/3D/4D/Hybrid are not changed; this is a real-footage path usable inside later hybrid scenes.
 - Target-PC performance (i5-8250U, 8 GB) is unmeasured. Compositing re-encodes the full film once (libx264, CRF 18, preset fast).
+
+## Automatic Wikimedia Commons video-footage acquisition (PR #186 candidate)
+
+**Status:** IMPLEMENTED on branch `feat/vxp10-5-commons-video-acquisition`; CI PENDING; target-PC verification NOT STARTED.
+
+### Acquisition path
+
+- Reuses the existing `WikimediaCommonsAcquirer`; no second provider registry, downloader framework or asset catalog is introduced.
+- Search is disabled unless the existing explicit Commons opt-in is enabled. Only the Director's short visual-subject phrase (or bounded narration terms) is sent; the script and narration audio remain local.
+- Search requests file URL, size, MIME/media type and extmetadata. It filters to supported `.webm/.ogv/.mp4/.mov/.mkv` video containers, a maximum reported size of 500 MiB, and Public Domain, CC0, CC BY or CC BY-SA metadata. CC BY-family results require attribution. NC, ND, unknown and missing licences are rejected.
+- Candidate title/description must contain the Director's exact subject phrase, or at least two narration terms when no subject exists. Metadata relevance is not factual verification.
+- Video bytes are streamed to a temporary file in bounded chunks, constrained to 500 MiB, and restricted to HTTPS Wikimedia Commons media hosts. The downloaded bytes must match the API-reported SHA-1; the exact staged bytes are then validated through the existing FFprobe + FFmpeg video validator before import into the shared content-addressed library. The validator also enforces the measured shot minimum duration (1–600 seconds).
+- When Commons acquisition is explicitly enabled, Auto Produce calculates shot spans even if no local video asset exists. The Director tries a suitable real video clip before still-image fallback; CHARACTER_ACTION shots remain on their dedicated path. The existing FFmpeg compositor inserts the clip at the exact shot span and drops clip audio, preserving supplied narration as the timing master.
+- Attribution and licence metadata remain in the shared VisualAsset provenance and the existing visual-source manifest.
+
+### Boundaries
+
+- This adds one keyless, free Commons video source adapter; it does not imply complete coverage of all Internet stock libraries or guaranteed footage for every shot.
+- Search relevance does not prove factual accuracy; individual file pages, licences and documentary claims still require review.
+- Pexels is not used as a dependency: its official API page currently reports new API-key issuance is paused.
+- If no suitable licensed clip is found or validation fails, the existing still-image/procedural fallback remains in effect; no placeholder is represented as genuine footage.
+- No paid API, account key, hidden upload, cloud generation or new runtime dependency is introduced.
+- CI and target-Windows-PC acceptance are separate; do not mark PC VERIFIED until a real Auto Produce run is reviewed.
+
