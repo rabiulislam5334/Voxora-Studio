@@ -208,16 +208,6 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - CI and target-Windows-PC acceptance are separate; do not mark PC VERIFIED until a real Auto Produce run is reviewed.
 
 
-
-## Output-resolution-aware source ranking (VXP-10.5 quality refinement)
-
-**Status:** IMPLEMENTED on branch `fix/visual-asset-resolution-ranking`; CI PENDING; target-PC visual acceptance NOT STARTED.
-
-The existing local image/video ranking now adds a bounded resolution suitability bonus after semantic eligibility and relevance scoring. It uses the stored asset dimensions and the actual Auto Produce output dimensions, estimates retained pixels after a cover-crop to the output aspect ratio, and prefers a higher-resolution source when semantic relevance is otherwise equal. Exact script-subject relevance remains stronger than this quality bonus.
-
-This is a ranking improvement only. It does not sharpen or upscale media, inspect blur/compression, recognize image contents, guarantee a high-resolution match, or replace the need for genuine footage and animated scene production. Existing fallback and provenance rules remain unchanged.
-
-
 ## Output-resolution-aware source ranking (VXP-10.5 quality refinement)
 
 **Status:** IN PROGRESS on branch `fix/visual-asset-resolution-ranking`; CI PENDING; target-PC visual acceptance NOT STARTED.
