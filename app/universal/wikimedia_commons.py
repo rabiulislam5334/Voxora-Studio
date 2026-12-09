@@ -147,8 +147,8 @@ class WikimediaCommonsAcquirer:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise WikimediaCommonsError("timeout must be a positive number")
         self.timeout = float(timeout)
-        if ffmpeg is not None and not all(callable(getattr(ffmpeg, name, None)) for name in (\"probe_structured\", \"run_args\", \"require\")):
-            raise WikimediaCommonsError(\"ffmpeg must provide probe_structured(), run_args() and require()\")
+        if ffmpeg is not None and not all(callable(getattr(ffmpeg, name, None)) for name in ("probe_structured", "run_args", "require")):
+            raise WikimediaCommonsError("ffmpeg must provide probe_structured(), run_args() and require()")
         self.ffmpeg = ffmpeg
 
     def search(
