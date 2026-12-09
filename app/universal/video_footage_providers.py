@@ -61,12 +61,12 @@ class VideoFootageProvider(Protocol):
     provider_id: str
 
     def search(
-        self, query: str, constraints: VideoSearchConstraints, cancel=None,
+        self, query: str, constraints: VideoSearchConstraints, *, allow_network: bool = False, cancel=None,
     ) -> tuple[VideoFootageCandidate, ...]: ...
 
     def download(
         self, candidate: VideoFootageCandidate, destination: Path,
-        *, max_bytes: int = 500 * 1024 * 1024, cancel=None,
+        *, allow_network: bool = False, max_bytes: int = 500 * 1024 * 1024, cancel=None,
         progress: Callable[[int, int | None], None] | None = None,
     ) -> Path: ...
 
