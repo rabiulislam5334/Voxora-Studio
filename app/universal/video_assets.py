@@ -19,7 +19,7 @@ VIDEO_EXTENSIONS = {
     ".mkv": "video/x-matroska",
 }
 _FORMAT_FAMILIES = {
-    ".mp4": "mov", ".mov": "mov", ".webm": "matroska", ".mkv": "matroska",
+    ".mp4": "mov", ".mov": "mov", ".webm": "matroska", ".ogv": "ogg", ".mkv": "matroska",
 }
 
 
