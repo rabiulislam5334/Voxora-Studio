@@ -1,6 +1,7 @@
 """Focused tests for the VXP-10.5 real video-footage slice (real FFmpeg)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -221,7 +222,7 @@ def test_commons_video_search_filters_rights_and_media_type(monkeypatch):
         return {
             "title": title,
             "imageinfo": [{
-                "url": url, "mime": mime, "size": size,
+                "url": url, "mime": mime, "size": size, "sha1": "0" * 40,
                 "descriptionurl": "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_"),
                 "extmetadata": {
                     "LicenseShortName": {"value": license_name},
@@ -279,7 +280,7 @@ def test_commons_video_import_streams_and_validates_download(tmp_path, monkeypat
         file_page_url="https://commons.wikimedia.org/wiki/File:Planet_orbit.mp4",
         download_url="https://upload.wikimedia.org/wikipedia/commons/source.mp4",
         media_type="video/mp4", extension=".mp4", size_bytes=len(payload),
-        search_query="planet orbit",
+        sha1=hashlib.sha1(payload).hexdigest(), search_query="planet orbit",
     )
     library = _library(tmp_path)
     asset = WikimediaCommonsAcquirer(ffmpeg=_FFmpeg()).import_video_result(
@@ -302,7 +303,7 @@ def test_opted_in_commons_footage_is_acquired_before_still_fallback(tmp_path, mo
         attribution="Creator — Credit",
         file_page_url="https://commons.wikimedia.org/wiki/File:Planet_orbit.webm",
         download_url="https://upload.wikimedia.org/wikipedia/commons/a/a/Planet.webm",
-        media_type="video/webm", extension=".webm", size_bytes=1234, search_query=subject,
+        media_type="video/webm", extension=".webm", size_bytes=1234, sha1="0" * 40, search_query=subject,
     )
     searches = []
 
