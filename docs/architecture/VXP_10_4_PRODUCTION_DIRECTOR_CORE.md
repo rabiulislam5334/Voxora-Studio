@@ -10,6 +10,7 @@ Establish the first real decision-making layer between narration and the existin
 - Each shot is linked to its exact source narration unit and carries the existing measured/estimated timing provenance.
 - Transparent keyword/phrase heuristics classify narration into conservative visual intents: question reveal, map, diagram, evidence, timeline, character action, environment, or neutral illustration.
 - Shot prompts combine the exact narration slice with the selected profile's style family, style tags and composition guidance.
+- When the complete script contains exactly one distinct curated named entity, subject-less narration units may inherit that verbatim script-context subject for coherent asset search and shot planning. Scripts with multiple named subjects do not receive a global subject; line-local subject extraction remains authoritative.
 - Adjacent shots are grouped into bounded scenes by narrative family, paragraph boundaries and configured shot limits.
 - Recovered role rule is preserved: first scene is intro and last scene outro only when there are at least three scenes; otherwise all scenes are body.
 - Rihvaya profile constraints are carried into visual prompts: no identifiable Prophet/Sahaba facial depiction and no invented religious dialogue/events.
