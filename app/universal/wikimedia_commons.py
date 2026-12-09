@@ -6,6 +6,7 @@ licences and retain file-page, creator, credit and licence metadata.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -51,6 +52,7 @@ class CommonsVideoResult:
     media_type: str
     extension: str
     size_bytes: int
+    sha1: str
     search_query: str
 
 
@@ -278,7 +280,7 @@ class WikimediaCommonsAcquirer:
             "gsrnamespace": "6",
             "gsrlimit": str(limit),
             "prop": "imageinfo",
-            "iiprop": "url|size|mime|mediatype|extmetadata",
+            "iiprop": "url|size|mime|mediatype|sha1|extmetadata",
             "iiextmetadatafilter": (
                 "LicenseShortName|LicenseUrl|UsageTerms|Artist|Credit|Attribution|ImageDescription"
             ),
@@ -328,6 +330,9 @@ class WikimediaCommonsAcquirer:
                 continue
             if size_bytes <= 0 or size_bytes > 500 * 1024 * 1024:
                 continue
+            source_sha1 = info.get("sha1")
+            if not isinstance(source_sha1, str) or not re.fullmatch(r"[0-9a-f]{40}", source_sha1.casefold()):
+                continue
             title = page.get("title")
             if not isinstance(title, str) or not title.startswith("File:"):
                 continue
@@ -356,6 +361,7 @@ class WikimediaCommonsAcquirer:
                 media_type=media_type,
                 extension=extension,
                 size_bytes=size_bytes,
+                sha1=source_sha1.casefold(),
                 search_query=query.strip(),
             ))
         return tuple(results)
@@ -385,8 +391,10 @@ class WikimediaCommonsAcquirer:
         _validated_file_page_url(result.file_page_url)
         if result.extension not in {".webm", ".mp4", ".mov", ".mkv"}:
             raise WikimediaCommonsError("Unsupported Commons video container")
-        if result.size_bytes <= 0 or result.size_bytes > 500 * 1024 * 1024:
+        if isinstance(result.size_bytes, bool) or not isinstance(result.size_bytes, int) or result.size_bytes <= 0 or result.size_bytes > 500 * 1024 * 1024:
             raise WikimediaCommonsError("Commons video size is outside the supported limit")
+        if not isinstance(result.sha1, str) or not re.fullmatch(r"[0-9a-f]{40}", result.sha1.casefold()):
+            raise WikimediaCommonsError("Commons video is missing a valid source SHA-1")
         if isinstance(min_duration_s, bool) or not isinstance(min_duration_s, (int, float)) or not 1.0 <= min_duration_s <= 600.0:
             raise WikimediaCommonsError("min_duration_s must be between 1 and 600 seconds")
 
@@ -410,6 +418,7 @@ class WikimediaCommonsAcquirer:
                 ) as stream:
                     temporary_path = Path(stream.name)
                     total = 0
+                    digest = hashlib.sha1()
                     while True:
                         chunk = response.read(1024 * 1024)
                         if not chunk:
@@ -417,10 +426,13 @@ class WikimediaCommonsAcquirer:
                         total += len(chunk)
                         if total > 500 * 1024 * 1024:
                             raise WikimediaCommonsError("Commons video exceeds the configured size limit")
+                        digest.update(chunk)
                         stream.write(chunk)
                     stream.flush()
             if total <= 0:
                 raise WikimediaCommonsError("Commons returned an empty video")
+            if digest.hexdigest() != result.sha1.casefold():
+                raise WikimediaCommonsError("Downloaded Commons video does not match the searched source SHA-1")
             from app.universal.video_assets import VideoClipLimits, make_video_validator
             provenance = AssetProvenance(
                 source="wikimedia-commons",
@@ -437,6 +449,7 @@ class WikimediaCommonsAcquirer:
                     "subjects": [result.search_query],
                     "keywords": [result.search_query],
                     "original_media_url": result.download_url,
+                    "source_sha1": result.sha1,
                 },
             )
             return library.import_video_file(
