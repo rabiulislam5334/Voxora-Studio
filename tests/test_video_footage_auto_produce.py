@@ -293,7 +293,7 @@ def test_commons_video_import_streams_and_validates_download(tmp_path, monkeypat
 def test_opted_in_commons_footage_is_acquired_before_still_fallback(tmp_path, monkeypatch):
     script, source, profile, plan = _plan()
     library = _library(tmp_path)
-    clip = _make(tmp_path / "commons-planet.webm", "testsrc2", seconds=4, size="640x360")
+    clip = _make(tmp_path / "commons-planet.mp4", "testsrc2", seconds=4, size="640x360")
     subject = plan.shots[0].visual_subject or "planet"
     result = CommonsVideoResult(
         title=f"File:{subject.replace(' ', '_')}_orbit.webm", description=subject,
