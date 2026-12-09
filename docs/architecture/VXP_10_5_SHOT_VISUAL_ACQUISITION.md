@@ -182,3 +182,15 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - Rotated phone video: stored dimensions are the coded size; the cover-scale step is dimension-agnostic, but rotation metadata handling was not tested.
 - 2D/2.5D/3D/4D/Hybrid are not changed; this is a real-footage path usable inside later hybrid scenes.
 - Target-PC performance (i5-8250U, 8 GB) is unmeasured. Compositing re-encodes the full film once (libx264, CRF 18, preset fast).
+
+## Automatic video provider foundation — NASA adapter (implementation slice)
+
+**Status:** IMPLEMENTED on branch `feat/vxp10-5-nasa-video-provider`; CI and target-PC verification pending. This is a provider foundation, not yet connected to Auto Produce.
+
+- Adds a small `VideoFootageProvider` protocol and immutable candidate/search-constraint records. Provider adapters only search and stage media; the shared acquisition coordinator remains responsible for ranking, FFprobe validation, asset import, caching and render integration.
+- Adds `NASAVideoFootageProvider` using NASA's public no-key Image and Video Library search and asset-manifest endpoints. It searches only `media_type=video`, caps query length/results/API response size, and selects supported MP4/MOV/WebM media URLs from the official NASA asset host.
+- Search and download both require `allow_network=True`; both default to no network. Requests use HTTPS and strict API/media host allowlists, including redirect validation.
+- NASA media is not treated as automatically public domain. The first conservative screen accepts only records whose supplied photographer/secondary-creator fields each explicitly identify NASA and whose title/description/credit contain no copyright, third-party, permission or courtesy indicator. Records with ambiguous creator metadata are skipped. This is a conservative automation gate, not a legal determination; users must still review NASA's media-use guidance and the item page.
+- Downloads stream to a temporary `.part` file with a byte ceiling, timeout, cancellation checks, progress callbacks, content-length verification and cleanup on failure. Existing destinations are never overwritten.
+- The adapter does not yet call `VisualAssetLibrary.import_video_file`, run FFprobe, persist provenance, rank footage against shot timing, or integrate with the Director/Auto Produce. Those are the next coordinator/integration slice. Candidate dimensions/duration remain unknown until the existing FFprobe validator inspects downloaded bytes.
+- Tests cover explicit consent, NASA-only credit screening, API manifest selection, unsafe URLs/redirects, bounded streaming, cancellation-compatible interfaces, partial cleanup and overwrite protection. CI is required before marking this slice CI VERIFIED; Windows PC acquisition/render performance remains NOT VERIFIED.
