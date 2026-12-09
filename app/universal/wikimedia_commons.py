@@ -36,6 +36,24 @@ _SUPPORTED_MIME_EXTENSIONS = {
 }
 
 
+@dataclass(frozen=True)
+class CommonsVideoResult:
+    title: str
+    description: str
+    creator: str
+    credit: str
+    license_short_name: str
+    license_url: str
+    usage_terms: str
+    attribution: str
+    file_page_url: str
+    download_url: str
+    media_type: str
+    extension: str
+    size_bytes: int
+    search_query: str
+
+
 class WikimediaCommonsError(ValueError):
     """Raised when Commons search or a safe, licensed import cannot complete."""
 
@@ -123,10 +141,13 @@ def _read_url(url: str, *, timeout: float, max_bytes: int) -> bytes:
 class WikimediaCommonsAcquirer:
     """Search Commons and import a selected result into the existing asset library."""
 
-    def __init__(self, *, timeout: float = 15.0) -> None:
+    def __init__(self, *, timeout: float = 15.0, ffmpeg=None) -> None:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise WikimediaCommonsError("timeout must be a positive number")
         self.timeout = float(timeout)
+        if ffmpeg is not None and not all(callable(getattr(ffmpeg, name, None)) for name in (\"probe_structured\", \"run_args\", \"require\")):
+            raise WikimediaCommonsError(\"ffmpeg must provide probe_structured(), run_args() and require()\")
+        self.ffmpeg = ffmpeg
 
     def search(
         self,
@@ -232,6 +253,203 @@ class WikimediaCommonsAcquirer:
                 search_query=query.strip(),
             ))
         return tuple(results)
+
+
+    def search_videos(
+        self,
+        query: str,
+        *,
+        allow_network: bool = False,
+        limit: int = 8,
+    ) -> tuple[CommonsVideoResult, ...]:
+        """Search Commons for real video files with reusable, attributable licences."""
+        if allow_network is not True:
+            raise WikimediaCommonsError("Explicit network consent is required for Commons video search")
+        if not isinstance(query, str) or not query.strip():
+            raise WikimediaCommonsError("query must be non-empty")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+            raise WikimediaCommonsError("limit must be an integer between 1 and 20")
+
+        params = {
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": query.strip(),
+            "gsrnamespace": "6",
+            "gsrlimit": str(limit),
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime|extmetadata|duration",
+            "iiextmetadatafilter": (
+                "LicenseShortName|LicenseUrl|UsageTerms|Artist|Credit|Attribution|ImageDescription"
+            ),
+        }
+        url = _API_URL + "?" + urlencode(params)
+        try:
+            payload = _read_url(url, timeout=self.timeout, max_bytes=_MAX_API_BYTES)
+            document = json.loads(payload.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise WikimediaCommonsError(f"Commons video search failed: {exc}") from exc
+
+        pages = document.get("query", {}).get("pages", {})
+        if not isinstance(pages, dict):
+            raise WikimediaCommonsError("Commons returned an invalid video search response")
+
+        supported = {
+            ".webm": "video/webm",
+            ".mp4": "video/mp4",
+            ".mov": "video/quicktime",
+            ".mkv": "video/x-matroska",
+        }
+        results: list[CommonsVideoResult] = []
+        for page in pages.values():
+            if not isinstance(page, dict):
+                continue
+            infos = page.get("imageinfo")
+            if not isinstance(infos, list) or not infos or not isinstance(infos[0], dict):
+                continue
+            info = infos[0]
+            metadata = info.get("extmetadata")
+            if not isinstance(metadata, dict):
+                continue
+            license_name = _metadata_value(metadata, "LicenseShortName")
+            if not _allowed_license(license_name):
+                continue
+            try:
+                download_url = _validated_media_url(info.get("url"))
+            except WikimediaCommonsError:
+                continue
+            extension = Path(urlsplit(download_url).path).suffix.casefold()
+            media_type = str(info.get("mime") or "").casefold()
+            if extension not in supported or supported[extension] != media_type:
+                continue
+            try:
+                size_bytes = int(info.get("size") or 0)
+            except (TypeError, ValueError):
+                continue
+            if size_bytes <= 0 or size_bytes > 500 * 1024 * 1024:
+                continue
+            title = page.get("title")
+            if not isinstance(title, str) or not title.startswith("File:"):
+                continue
+            creator = _metadata_value(metadata, "Artist")
+            credit = _metadata_value(metadata, "Credit")
+            custom_attribution = _metadata_value(metadata, "Attribution")
+            attribution = custom_attribution or " — ".join(part for part in (creator, credit) if part)
+            if license_name.casefold().startswith("cc by") and not attribution:
+                continue
+            file_page_url = info.get("descriptionurl")
+            try:
+                file_page_url = _validated_file_page_url(file_page_url)
+            except WikimediaCommonsError:
+                file_page_url = "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":/")
+            results.append(CommonsVideoResult(
+                title=title,
+                description=_metadata_value(metadata, "ImageDescription"),
+                creator=creator,
+                credit=credit,
+                license_short_name=license_name,
+                license_url=_metadata_value(metadata, "LicenseUrl"),
+                usage_terms=_metadata_value(metadata, "UsageTerms"),
+                attribution=attribution,
+                file_page_url=file_page_url,
+                download_url=download_url,
+                media_type=media_type,
+                extension=extension,
+                size_bytes=size_bytes,
+                search_query=query.strip(),
+            ))
+        return tuple(results)
+
+    def import_video_result(
+        self,
+        result: CommonsVideoResult,
+        library: VisualAssetLibrary,
+        *,
+        allow_network: bool = False,
+    ) -> VisualAsset:
+        """Stream, probe and import one Commons video without buffering it in RAM."""
+        if allow_network is not True:
+            raise WikimediaCommonsError("Explicit network consent is required for Commons video download")
+        if not isinstance(result, CommonsVideoResult):
+            raise WikimediaCommonsError("result must be a CommonsVideoResult")
+        if not isinstance(library, VisualAssetLibrary):
+            raise WikimediaCommonsError("library must be a VisualAssetLibrary")
+        if self.ffmpeg is None:
+            raise WikimediaCommonsError("FFmpeg validation is required before importing Commons video")
+        if not _allowed_license(result.license_short_name):
+            raise WikimediaCommonsError("The selected video does not have an accepted licence")
+        if result.license_short_name.casefold().startswith("cc by") and not result.attribution:
+            raise WikimediaCommonsError("CC BY video requires recorded attribution")
+        download_url = _validated_media_url(result.download_url)
+        _validated_file_page_url(result.file_page_url)
+        if result.extension not in {".webm", ".mp4", ".mov", ".mkv"}:
+            raise WikimediaCommonsError("Unsupported Commons video container")
+        if result.size_bytes <= 0 or result.size_bytes > 500 * 1024 * 1024:
+            raise WikimediaCommonsError("Commons video size is outside the supported limit")
+
+        temporary_path: Path | None = None
+        try:
+            request = Request(
+                download_url,
+                headers={"User-Agent": _USER_AGENT, "Accept": "video/*,application/octet-stream"},
+            )
+            with urlopen(request, timeout=self.timeout) as response:
+                _validated_media_url(response.geturl())
+                length = response.headers.get("Content-Length")
+                if length:
+                    try:
+                        if int(length) > 500 * 1024 * 1024:
+                            raise WikimediaCommonsError("Commons video exceeds the configured size limit")
+                    except ValueError:
+                        raise WikimediaCommonsError("Commons video has an invalid Content-Length")
+                with tempfile.NamedTemporaryFile(
+                    prefix="voxora-commons-video-", suffix=result.extension, delete=False
+                ) as stream:
+                    temporary_path = Path(stream.name)
+                    total = 0
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > 500 * 1024 * 1024:
+                            raise WikimediaCommonsError("Commons video exceeds the configured size limit")
+                        stream.write(chunk)
+                    stream.flush()
+            if total <= 0:
+                raise WikimediaCommonsError("Commons returned an empty video")
+            from app.universal.video_assets import VideoClipLimits, make_video_validator
+            provenance = AssetProvenance(
+                source="wikimedia-commons",
+                license=result.license_short_name,
+                attribution=result.attribution or result.creator or result.credit or None,
+                source_uri=result.file_page_url,
+                metadata={
+                    "license_url": result.license_url,
+                    "usage_terms": result.usage_terms,
+                    "file_title": result.title,
+                    "creator": result.creator,
+                    "credit": result.credit,
+                    "description": result.description,
+                    "subjects": [result.search_query],
+                    "keywords": [result.search_query],
+                    "original_media_url": result.download_url,
+                },
+            )
+            return library.import_video_file(
+                temporary_path,
+                validator=make_video_validator(self.ffmpeg, limits=VideoClipLimits(max_bytes=500 * 1024 * 1024)),
+                tags=(result.search_query,),
+                provenance=provenance,
+                max_bytes=500 * 1024 * 1024,
+            )
+        except WikimediaCommonsError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise WikimediaCommonsError(f"Commons video download or validation failed: {exc}") from exc
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     def import_result(
         self,
