@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -290,6 +291,14 @@ def test_commons_video_import_streams_and_validates_download(tmp_path, monkeypat
     assert asset.metadata["duration_s"] == pytest.approx(3.0, abs=0.2)
     assert asset.provenance.source == "wikimedia-commons"
     assert library.verify_asset(asset)
+
+    wrong_hash = replace(result, sha1="0" * 40)
+    rejected_library = _library(tmp_path / "wrong-hash")
+    with pytest.raises(WikimediaCommonsError, match="SHA-1"):
+        WikimediaCommonsAcquirer(ffmpeg=_FFmpeg()).import_video_result(
+            wrong_hash, rejected_library, allow_network=True, min_duration_s=2.0,
+        )
+    assert rejected_library.load_catalog().assets == ()
 
 def test_opted_in_commons_footage_is_acquired_before_still_fallback(tmp_path, monkeypatch):
     script, source, profile, plan = _plan()
