@@ -10,7 +10,7 @@ Resolve each approved Production Director shot to a suitable visual without requ
 
 1. Validate the DirectorPlan, exact script SHA-256 fingerprint, the exact NarrationSource and ordered narration-unit coverage, active profile ID/style family, explicit approval, and one-to-one scene/shot references.
 2. Load the existing local VisualAssetCatalog.
-3. Rank assets deterministically using exact keyword/tag overlap and intent tags. An asset is eligible only when its content hash verifies, its path resolves safely inside the library, its optional profile restriction allows the active profile, and provenance indicates a user import, generated asset, or a declared licence.
+3. Rank assets deterministically using exact keyword/tag overlap, intent/style tags and source-pixel suitability for the requested output dimensions/aspect ratio. A higher-resolution source wins when semantic relevance is otherwise equal. An asset is eligible only when its content hash verifies, its path resolves safely inside the library, its optional profile restriction allows the active profile, and provenance indicates a user import, generated asset, or a declared licence.
 4. Select the highest-scoring asset, with asset ID as a deterministic tie-breaker.
 5. If no suitable local asset exists, generation is attempted only when the host injects a VisualGenerationRuntime and names one exact provider ID. The same VisualAssetLibrary must be used by both.
 6. Forward network and API-key consent explicitly; both default to false. The existing runtime stages, validates and imports provider output.
@@ -20,7 +20,8 @@ Resolve each approved Production Director shot to a suitable visual without requ
 
 - Director prompts must be explicitly approved before resolution.
 - The supplied script, Director timing and narration are not rewritten.
-- Local asset matching is deterministic and content-based; it is not embedding search or factual verification.
+- Local asset matching is deterministic and content-based; it is not embedding search, pixel-level image-quality assessment or factual verification.
+- Resolution ranking estimates how much source pixel area remains after the output-aspect-ratio crop. It prefers sharper sources but cannot make a low-resolution source sharp, identify blur/compression artifacts, or prove that the visual depicts the narration. If all eligible assets are small, the best available asset may still require upscaling.
 - A matching tag does not prove that an image depicts the factual subject accurately. Documentary/evidence assets still require source and claim review.
 - User-upload provenance is accepted as owner-supplied. Other imported sources require a declared licence. Missing/unsafe/hash-mismatched assets are skipped.
 - Generated images are recorded as generated assets. Model and output rights still require review; generation is not a licence clearance.
@@ -206,3 +207,12 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - No paid API, account key, hidden upload, cloud generation or new runtime dependency is introduced.
 - CI and target-Windows-PC acceptance are separate; do not mark PC VERIFIED until a real Auto Produce run is reviewed.
 
+
+
+## Output-resolution-aware source ranking (VXP-10.5 quality refinement)
+
+**Status:** IMPLEMENTED on branch `fix/visual-asset-resolution-ranking`; CI PENDING; target-PC visual acceptance NOT STARTED.
+
+The existing local image/video ranking now adds a bounded resolution suitability bonus after semantic eligibility and relevance scoring. It uses the stored asset dimensions and the actual Auto Produce output dimensions, estimates retained pixels after a cover-crop to the output aspect ratio, and prefers a higher-resolution source when semantic relevance is otherwise equal. Exact script-subject relevance remains stronger than this quality bonus.
+
+This is a ranking improvement only. It does not sharpen or upscale media, inspect blur/compression, recognize image contents, guarantee a high-resolution match, or replace the need for genuine footage and animated scene production. Existing fallback and provenance rules remain unchanged.
