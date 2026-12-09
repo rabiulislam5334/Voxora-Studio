@@ -158,6 +158,28 @@ def _asset_subject_match(asset: VisualAsset, subject: str) -> bool:
     return any(re.search(pattern, value, flags=re.IGNORECASE) for value in values)
 
 
+def _resolution_bonus(asset: VisualAsset, target_width: int, target_height: int) -> int:
+    """Prefer sources with enough pixels after the output aspect-ratio crop.
+
+    This is a deterministic raster-suitability signal, not image-content or
+    perceptual-quality recognition. Missing dimensions receive no bonus.
+    """
+    width, height = asset.width, asset.height
+    if (
+        isinstance(width, bool) or not isinstance(width, int) or width <= 0
+        or isinstance(height, bool) or not isinstance(height, int) or height <= 0
+        or isinstance(target_width, bool) or not isinstance(target_width, int) or target_width <= 0
+        or isinstance(target_height, bool) or not isinstance(target_height, int) or target_height <= 0
+    ):
+        return 0
+    source_ratio = width / height
+    target_ratio = target_width / target_height
+    retained_fraction = min(source_ratio / target_ratio, target_ratio / source_ratio)
+    effective_pixels = width * height * retained_fraction
+    target_pixels = target_width * target_height
+    return int(round(12 * min(1.0, effective_pixels / target_pixels)))
+
+
 def _rank_local_assets(
     shot: DirectorShot,
     narration_text: str,
@@ -169,6 +191,8 @@ def _rank_local_assets(
     exclude_source_uris: frozenset[str] = frozenset(),
     media: str = "image",
     min_duration_s: float = 0.0,
+    target_width: int = 1280,
+    target_height: int = 720,
 ) -> tuple[Optional[tuple[VisualAsset, int]], tuple[str, ...]]:
     prompt_terms = _tokens(narration_text)
     intent = getattr(shot.intent, "value", str(shot.intent))
@@ -222,7 +246,11 @@ def _rank_local_assets(
             continue
         # An exact subject from the narration outweighs generic keyword overlap;
         # intent/style remain tie-breakers rather than replacing subject identity.
-        score = len(overlap) * 2 + (20 if subject_match else 0) + (4 if intent_match else 0) + (1 if style_match else 0)
+        semantic_score = (
+            len(overlap) * 2 + (20 if subject_match else 0)
+            + (4 if intent_match else 0) + (1 if style_match else 0)
+        )
+        score = semantic_score + _resolution_bonus(asset, target_width, target_height)
         ranked.append((score, asset.asset_id, asset))
     if not ranked:
         return None, tuple(diagnostics)
@@ -548,6 +576,8 @@ def resolve_director_plan_visuals(
     provider_id: Optional[str] = None,
     width: int = 512,
     height: int = 512,
+    output_width: int = 1280,
+    output_height: int = 720,
     allow_network: bool = False,
     allow_api_key: bool = False,
     commons_acquirer: Optional[WikimediaCommonsAcquirer] = None,
@@ -610,6 +640,9 @@ def resolve_director_plan_visuals(
         if not isinstance(value, bool):
             raise ShotVisualAcquisitionError(f"{name} must be a boolean")
 
+    for name, value in (("output_width", output_width), ("output_height", output_height)):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ShotVisualAcquisitionError(f"{name} must be a positive integer")
     if shot_durations is not None and not isinstance(shot_durations, Mapping):
         raise ShotVisualAcquisitionError("shot_durations must be a mapping of shot ID to seconds or null")
     scene_by_shot = _shot_scene_map(plan)
@@ -641,6 +674,7 @@ def resolve_director_plan_visuals(
             shot, narration_text, catalog, asset_library, profile,
             exclude_asset_ids=frozenset(used_asset_ids),
             exclude_source_uris=frozenset(used_source_uris),
+            target_width=output_width, target_height=output_height,
         )
         # Real footage is considered only when the caller supplied measured shot
         # timing (so the clip can be proven long enough) and never for a
@@ -657,6 +691,7 @@ def resolve_director_plan_visuals(
                 exclude_asset_ids=frozenset(used_asset_ids),
                 exclude_source_uris=frozenset(used_source_uris),
                 media="video", min_duration_s=float(measured),
+                target_width=output_width, target_height=output_height,
             )
         if video_match is not None and (
             group_match is None or video_match[1] > group_match[1] + 5

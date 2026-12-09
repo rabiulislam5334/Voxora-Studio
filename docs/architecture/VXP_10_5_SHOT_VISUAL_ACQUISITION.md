@@ -10,7 +10,7 @@ Resolve each approved Production Director shot to a suitable visual without requ
 
 1. Validate the DirectorPlan, exact script SHA-256 fingerprint, the exact NarrationSource and ordered narration-unit coverage, active profile ID/style family, explicit approval, and one-to-one scene/shot references.
 2. Load the existing local VisualAssetCatalog.
-3. Rank assets deterministically using exact keyword/tag overlap and intent tags. An asset is eligible only when its content hash verifies, its path resolves safely inside the library, its optional profile restriction allows the active profile, and provenance indicates a user import, generated asset, or a declared licence.
+3. Rank assets deterministically using exact keyword/tag overlap, intent/style tags and source-pixel suitability for the requested output dimensions/aspect ratio. A higher-resolution source wins when semantic relevance is otherwise equal. An asset is eligible only when its content hash verifies, its path resolves safely inside the library, its optional profile restriction allows the active profile, and provenance indicates a user import, generated asset, or a declared licence.
 4. Select the highest-scoring asset, with asset ID as a deterministic tie-breaker.
 5. If no suitable local asset exists, generation is attempted only when the host injects a VisualGenerationRuntime and names one exact provider ID. The same VisualAssetLibrary must be used by both.
 6. Forward network and API-key consent explicitly; both default to false. The existing runtime stages, validates and imports provider output.
@@ -20,7 +20,8 @@ Resolve each approved Production Director shot to a suitable visual without requ
 
 - Director prompts must be explicitly approved before resolution.
 - The supplied script, Director timing and narration are not rewritten.
-- Local asset matching is deterministic and content-based; it is not embedding search or factual verification.
+- Local asset matching is deterministic and content-based; it is not embedding search, pixel-level image-quality assessment or factual verification.
+- Resolution ranking estimates how much source pixel area remains after the output-aspect-ratio crop. It prefers sharper sources but cannot make a low-resolution source sharp, identify blur/compression artifacts, or prove that the visual depicts the narration. If all eligible assets are small, the best available asset may still require upscaling.
 - A matching tag does not prove that an image depicts the factual subject accurately. Documentary/evidence assets still require source and claim review.
 - User-upload provenance is accepted as owner-supplied. Other imported sources require a declared licence. Missing/unsafe/hash-mismatched assets are skipped.
 - Generated images are recorded as generated assets. Model and output rights still require review; generation is not a licence clearance.
@@ -177,15 +178,15 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - A clip is never looped, slowed or frozen; a shorter clip is not selected and the shot keeps its still/procedural fallback.
 - Clips play from their first frame; no in-point selection, motion tracking, colour matching, transitions or caption overlay on footage shots.
 - The Film's own overlays on a clip shot (captions burned by the Film, if any) are replaced by the clip; sidecar captions are unaffected.
-- The merged PR #185 slice does not itself search or download video. Automatic Commons video acquisition is tracked separately below (PR #186 candidate); until that change merges, network acquisition remains still-image Commons only.
+- PR #186 adds the separate opt-in Commons video search/download path described below; the #185 local-video slice itself does not perform network acquisition.
 - A matching tag does not prove a clip depicts the claimed subject; user-supplied licence metadata is not verified.
 - Rotated phone video: stored dimensions are the coded size; the cover-scale step is dimension-agnostic, but rotation metadata handling was not tested.
 - 2D/2.5D/3D/4D/Hybrid are not changed; this is a real-footage path usable inside later hybrid scenes.
 - Target-PC performance (i5-8250U, 8 GB) is unmeasured. Compositing re-encodes the full film once (libx264, CRF 18, preset fast).
 
-## Automatic Wikimedia Commons video-footage acquisition (PR #186 candidate)
+## Automatic Wikimedia Commons video-footage acquisition (PR #186 merged as `1b2fcd8`)
 
-**Status:** IMPLEMENTED on branch `feat/vxp10-5-commons-video-acquisition`; CI PENDING; target-PC verification NOT STARTED.
+**Status:** IMPLEMENTED; CI VERIFIED on Ubuntu + Windows (workflow run `48262396656`); target-PC verification NOT STARTED.
 
 ### Acquisition path
 
@@ -206,3 +207,11 @@ Windows Auto Produce render is still required before this is marked PC VERIFIED.
 - No paid API, account key, hidden upload, cloud generation or new runtime dependency is introduced.
 - CI and target-Windows-PC acceptance are separate; do not mark PC VERIFIED until a real Auto Produce run is reviewed.
 
+
+## Output-resolution-aware source ranking (VXP-10.5 quality refinement)
+
+**Status:** IN PROGRESS on branch `fix/visual-asset-resolution-ranking`; CI PENDING; target-PC visual acceptance NOT STARTED.
+
+The existing per-shot local image/video ranking adds a bounded source-pixel suitability score using stored asset dimensions, the requested Auto Produce output dimensions and the aspect-ratio crop retention. A sharper eligible source is preferred when semantic relevance is otherwise equal; exact script-subject relevance remains stronger.
+
+This score does not sharpen media, detect blur/compression, recognize image contents, or guarantee that a high-resolution match exists. It changes selection only; provenance, consent and unresolved-shot fallback behavior remain unchanged.

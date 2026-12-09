@@ -699,6 +699,8 @@ class CinematicSkillAutoProduceWorkflow:
                             provider_id=visual_provider_id,
                             allow_network=allow_network,
                             allow_api_key=allow_api_key,
+                            output_width=width,
+                            output_height=height,
                             commons_acquirer=commons_acquirer,
                             allow_commons_acquisition=allow_commons_acquisition,
                             **resolver_extra,
