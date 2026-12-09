@@ -159,3 +159,26 @@ opaque scene backdrop regardless of look. Visual QC thresholds are unchanged.
 **Verification.** `tests/test_cinematic_skill_scene_backing_plate.py` (real Skia
 engine + real FFmpeg QC on an encoded clip). Linux/CI-style verification only; a real
 Windows Auto Produce render is still required before this is marked PC VERIFIED.
+
+
+## Real video-footage vertical slice (local licensed clips; PR candidate)
+
+**Status:** IMPLEMENTED in the branch; Linux local tests only. CI (Ubuntu/Windows) and target-PC verification are NOT STARTED.
+
+### What it does
+
+- `VisualAssetLibrary.import_video_file` imports one local `.mp4/.mov/.webm/.mkv` into the **same** content-addressed catalog (`kind="video"`). The staged copy is validated by `app/universal/video_assets.py` using FFprobe plus a one-frame FFmpeg decode: container matches extension, a video stream exists, bounded duration (1–600 s), dimensions (width 320–3840, height ≤ 2160), frame rate (≤ 120), file size (≤ 500 MiB), SHA-256, symlink and path-traversal rules. Duration, fps, codec and audio presence are stored in `VisualAsset.metadata`; licence, creator, attribution and source page stay in `AssetProvenance`. No new registry or persisted structure: `kind`/`metadata` are existing free-form fields.
+- `resolve_director_plan_visuals` accepts optional `shot_durations`. A clip is considered only when the caller supplies measured timing for that shot, the shot is not `CHARACTER_ACTION`, the asset is rights-eligible under the existing rule, **its provenance is not `generated:`** (generated video is never presented as real footage), and its stored duration covers the whole shot. Ranking reuses the existing subject/keyword/intent scoring; a clip wins ties with a still. Result: `ShotVisualResolution.media_kind == "video"`. Video assets are excluded from still ranking.
+- Auto Produce measures each Director shot's span with the Film builder's own rule (`director_shot_spans`), renders the Film as before (the clip shot keeps its profile fallback visual), then `composite_video_footage` replaces exactly that frame span with the clip using FFmpeg (cover-scale + crop to the output size, trimmed to the shot's frame count, clip audio dropped). Supplied narration remains the timing master and is muxed by the existing muxer. FFmpeg stays the assembly backbone; no new renderer.
+- The existing per-shot attribution manifest records the clip's media type, dimensions, source, licence and attribution unchanged.
+
+### Policies and limits
+
+- A clip is never looped, slowed or frozen; a shorter clip is not selected and the shot keeps its still/procedural fallback.
+- Clips play from their first frame; no in-point selection, motion tracking, colour matching, transitions or caption overlay on footage shots.
+- The Film's own overlays on a clip shot (captions burned by the Film, if any) are replaced by the clip; sidecar captions are unaffected.
+- This slice does not search or download video. Wikimedia Commons acquisition remains stills-only, and no stock-video provider is integrated. Network access is unchanged (opt-in, still-image Commons only).
+- A matching tag does not prove a clip depicts the claimed subject; user-supplied licence metadata is not verified.
+- Rotated phone video: stored dimensions are the coded size; the cover-scale step is dimension-agnostic, but rotation metadata handling was not tested.
+- 2D/2.5D/3D/4D/Hybrid are not changed; this is a real-footage path usable inside later hybrid scenes.
+- Target-PC performance (i5-8250U, 8 GB) is unmeasured. Compositing re-encodes the full film once (libx264, CRF 18, preset fast).

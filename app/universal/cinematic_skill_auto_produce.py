@@ -64,6 +64,10 @@ from app.universal.auto_produce_captions import (
     serialize_srt,
     serialize_vtt,
 )
+from app.universal.video_footage_auto_produce import (
+    VideoFootageClip, VideoFootageError, composite_video_footage,
+    director_shot_spans, frame_span,
+)
 from app.universal.wikimedia_commons import WikimediaCommonsAcquirer
 from app.universal.visual_attribution_manifest import serialize_visual_attribution_manifest
 from app.universal.render_orchestrator import RenderGraph, RenderStage, SequentialRenderOrchestrator
@@ -80,6 +84,10 @@ def _attach_resolved_visual(shot, resolution):
         raise CinematicSkillAutoProduceError(
             "resolved visual is missing its asset ID or local path"
         )
+    if getattr(resolution, "media_kind", "image") == "video":
+        # The Film keeps its profile-compatible fallback for this shot; the verified
+        # clip replaces exactly its frame span after the Film render (FFmpeg step).
+        return shot
     # Keep kinds such as evidence intact so the Film builder can apply their
     # dedicated native treatment (e.g. paper exhibit + FilmFrame overlay).
     if resolution.visual_layers:
@@ -658,6 +666,27 @@ class CinematicSkillAutoProduceWorkflow:
                         raise CinematicSkillAutoProduceError(
                             "active ChannelProfile does not match profile_id"
                         )
+                    resolver_extra = {}
+                    try:
+                        has_video_assets = any(
+                            item.kind == "video" for item in asset_library.load_catalog().assets
+                        )
+                    except Exception:
+                        has_video_assets = False
+                    if has_video_assets:
+                        total_for_spans = max(1, math.ceil(float(doc.duration) * fps - 1e-9))
+                        try:
+                            measured_spans = director_shot_spans(director_shots, doc)
+                        except VideoFootageError as exc:
+                            raise CinematicSkillAutoProduceError(
+                                f"cannot measure Director shot spans: {exc}"
+                            ) from exc
+                        resolver_extra["shot_durations"] = {
+                            shot_id: (end - start) / fps
+                            for shot_id, span in measured_spans.items()
+                            for start, end in (frame_span(span, fps, total_for_spans),)
+                            if end > start
+                        }
                     try:
                         visual_resolution = self._visual_resolver(
                             director_plan,
@@ -672,6 +701,7 @@ class CinematicSkillAutoProduceWorkflow:
                             allow_api_key=allow_api_key,
                             commons_acquirer=commons_acquirer,
                             allow_commons_acquisition=allow_commons_acquisition,
+                            **resolver_extra,
                             cancel=token,
                             progress=(
                                 (lambda event: progress(
@@ -769,7 +799,16 @@ class CinematicSkillAutoProduceWorkflow:
                 )
             if progress:
                 progress(1.0, "Narration and approved visuals prepared")
+            video_clips = ()
+            if visual_resolution is not None:
+                video_clips = tuple(
+                    VideoFootageClip(item.shot_id, item.asset_path)
+                    for item in visual_resolution.shots
+                    if item.status in {"selected", "generated"}
+                    and getattr(item, "media_kind", "image") == "video"
+                )
             return {
+                "video_clips": video_clips,
                 "caption_bundle": caption_bundle,
                 "doc": doc,
                 "film": film,
@@ -789,7 +828,8 @@ class CinematicSkillAutoProduceWorkflow:
             if progress:
                 progress(0.02, "Rendering and assembling MP4")
             character_actions_for_run = tuple(character_actions or ())
-            if character_actions_for_run:
+            video_clips_for_run = tuple(prepared.get("video_clips", ()))
+            if character_actions_for_run or video_clips_for_run:
                 silent_base = validated["workspace"] / "auto-produce-base-silent.mp4"
                 render = self._renderer.render(
                     film,
@@ -804,38 +844,63 @@ class CinematicSkillAutoProduceWorkflow:
                         )) if progress else None
                     ),
                 )
-                intervals = {}
-                lines_by_shot = {}
-                for shot in prepared.get("director_shots", ()):
-                    if shot.kind == "character_action":
-                        lines_by_shot.setdefault(shot.director_shot_id, []).append(shot.line_id)
-                for shot_id, line_ids in lines_by_shot.items():
-                    intervals[shot_id] = tuple(
-                        (prepared["doc"].lines[line_id].start_seconds,
-                         prepared["doc"].lines[line_id].end_seconds)
-                        for line_id in line_ids
-                    )
-                try:
-                    overlaid = render_character_action_overlays(
-                        silent_base,
-                        character_actions_for_run,
-                        shot_intervals=intervals,
-                        workspace=validated["workspace"] / "character-actions",
-                        ffmpeg=self._ffmpeg,
-                        fps=fps,
-                        width=width,
-                        height=height,
-                        cancel=token,
-                        on_progress=(
-                            (lambda fraction, message: progress(
-                                0.60 + 0.20 * max(0.0, min(1.0, float(fraction))), message,
-                            )) if progress else None
-                        ),
-                    )
-                except CharacterActionAutoProduceError as exc:
-                    raise CinematicSkillAutoProduceError(
-                        f"Character action rendering failed: {exc}"
-                    ) from exc
+                overlaid = silent_base
+                if video_clips_for_run:
+                    try:
+                        overlaid = composite_video_footage(
+                            overlaid,
+                            video_clips_for_run,
+                            spans=director_shot_spans(prepared.get("director_shots", ()), prepared["doc"]),
+                            workspace=validated["workspace"] / "video-footage",
+                            ffmpeg=self._ffmpeg,
+                            fps=fps,
+                            width=width,
+                            height=height,
+                            total_frames=frame_count,
+                            cancel=token,
+                            on_progress=(
+                                (lambda fraction, message: progress(
+                                    0.60 + 0.10 * max(0.0, min(1.0, float(fraction))), message,
+                                )) if progress else None
+                            ),
+                        )
+                    except VideoFootageError as exc:
+                        raise CinematicSkillAutoProduceError(
+                            f"Video footage compositing failed: {exc}"
+                        ) from exc
+                if character_actions_for_run:
+                    intervals = {}
+                    lines_by_shot = {}
+                    for shot in prepared.get("director_shots", ()):
+                        if shot.kind == "character_action":
+                            lines_by_shot.setdefault(shot.director_shot_id, []).append(shot.line_id)
+                    for shot_id, line_ids in lines_by_shot.items():
+                        intervals[shot_id] = tuple(
+                            (prepared["doc"].lines[line_id].start_seconds,
+                             prepared["doc"].lines[line_id].end_seconds)
+                            for line_id in line_ids
+                        )
+                    try:
+                        overlaid = render_character_action_overlays(
+                            overlaid,
+                            character_actions_for_run,
+                            shot_intervals=intervals,
+                            workspace=validated["workspace"] / "character-actions",
+                            ffmpeg=self._ffmpeg,
+                            fps=fps,
+                            width=width,
+                            height=height,
+                            cancel=token,
+                            on_progress=(
+                                (lambda fraction, message: progress(
+                                    0.60 + 0.20 * max(0.0, min(1.0, float(fraction))), message,
+                                )) if progress else None
+                            ),
+                        )
+                    except CharacterActionAutoProduceError as exc:
+                        raise CinematicSkillAutoProduceError(
+                            f"Character action rendering failed: {exc}"
+                        ) from exc
                 mux_result = SuppliedNarrationMuxer(
                     self._ffmpeg, diagnostics_dir=validated["diagnostics_root"],
                 ).render(

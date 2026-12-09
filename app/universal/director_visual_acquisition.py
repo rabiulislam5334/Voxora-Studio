@@ -12,11 +12,11 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, Optional
 from uuid import uuid4
 
 from app.universal.asset_library import AssetImportError, VisualAssetLibrary
-from app.universal.production_director import DirectorPlan, DirectorShot
+from app.universal.production_director import DirectorIntent, DirectorPlan, DirectorShot
 from app.universal.profiles.models import ChannelProfile
 from app.universal.storyboard import NarrationSource
 from app.universal.visual_assets import VisualAsset, VisualAssetCatalog
@@ -67,6 +67,8 @@ class ShotVisualResolution:
     provider_id: Optional[str] = None
     diagnostic: str = ""
     visual_layers: tuple[ShotVisualLayerResolution, ...] = ()
+    # "image" (still or layer group) or "video" (a real, non-generated clip).
+    media_kind: str = "image"
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,8 @@ def _rank_local_assets(
     *,
     exclude_asset_ids: frozenset[str] = frozenset(),
     exclude_source_uris: frozenset[str] = frozenset(),
+    media: str = "image",
+    min_duration_s: float = 0.0,
 ) -> tuple[Optional[tuple[VisualAsset, int]], tuple[str, ...]]:
     prompt_terms = _tokens(narration_text)
     intent = getattr(shot.intent, "value", str(shot.intent))
@@ -182,8 +186,21 @@ def _rank_local_assets(
             or "visual_layer_group" in asset.metadata
         ):
             continue
+        if (asset.kind == "video") != (media == "video"):
+            continue
         if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
             continue
+        if media == "video":
+            # Only genuine, non-generated footage may enter the footage path, and a
+            # clip must cover the whole shot: it is never looped, slowed or frozen.
+            if asset.provenance.source.startswith("generated:"):
+                continue
+            duration = asset.metadata.get("duration_s")
+            if (
+                isinstance(duration, bool) or not isinstance(duration, (int, float))
+                or duration < min_duration_s
+            ):
+                continue
         try:
             if not library.verify_asset(asset):
                 diagnostics.append(f"Asset {asset.asset_id} failed content verification.")
@@ -475,6 +492,7 @@ def resolve_director_plan_visuals(
     allow_api_key: bool = False,
     commons_acquirer: Optional[WikimediaCommonsAcquirer] = None,
     allow_commons_acquisition: bool = False,
+    shot_durations: Optional[Mapping[str, float]] = None,
     cancel=None,
     progress=None,
 ) -> DirectorVisualResolution:
@@ -532,6 +550,8 @@ def resolve_director_plan_visuals(
         if not isinstance(value, bool):
             raise ShotVisualAcquisitionError(f"{name} must be a boolean")
 
+    if shot_durations is not None and not isinstance(shot_durations, Mapping):
+        raise ShotVisualAcquisitionError("shot_durations must be a mapping of shot ID to seconds or null")
     scene_by_shot = _shot_scene_map(plan)
     catalog = asset_library.load_catalog()
     resolved: list[ShotVisualResolution] = []
@@ -562,6 +582,45 @@ def resolve_director_plan_visuals(
             exclude_asset_ids=frozenset(used_asset_ids),
             exclude_source_uris=frozenset(used_source_uris),
         )
+        # Real footage is considered only when the caller supplied measured shot
+        # timing (so the clip can be proven long enough) and never for a
+        # CHARACTER_ACTION shot, which has its own overlay path.
+        video_match = None
+        measured = (shot_durations or {}).get(shot.shot_id)
+        if (
+            measured is not None and not isinstance(measured, bool)
+            and isinstance(measured, (int, float)) and measured > 0
+            and shot.intent is not DirectorIntent.CHARACTER_ACTION
+        ):
+            video_match, _ = _rank_local_assets(
+                shot, narration_text, catalog, asset_library, profile,
+                exclude_asset_ids=frozenset(used_asset_ids),
+                exclude_source_uris=frozenset(used_source_uris),
+                media="video", min_duration_s=float(measured),
+            )
+        if video_match is not None and (
+            group_match is None or video_match[1] > group_match[1] + 5
+        ) and (match is None or video_match[1] >= match[1]):
+            asset, score = video_match
+            used_asset_ids.add(asset.asset_id)
+            if asset.provenance and asset.provenance.source_uri:
+                used_source_uris.add(asset.provenance.source_uri)
+            resolved.append(ShotVisualResolution(
+                shot_id=shot.shot_id,
+                scene_id=scene_id,
+                status="selected",
+                asset_id=asset.asset_id,
+                asset_path=str(asset_library.resolve_asset_path(asset)),
+                source=asset.provenance.source if asset.provenance else None,
+                match_score=score,
+                media_kind="video",
+                diagnostic=(
+                    "Selected a content-verified, non-generated local video clip long enough "
+                    f"for the {float(measured):.2f}s shot; its first {float(measured):.2f}s will be "
+                    "used (never looped or frozen). Source and licence review remains required."
+                ),
+            ))
+            continue
         if group_match is not None and (
             match is None or group_match[1] + 5 >= match[1]
         ):
