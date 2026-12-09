@@ -56,9 +56,11 @@ def _png_bytes(width=32, height=24):
     )
 
 
-def _import_asset(library, tmp_path, *, asset_id, tags, provenance):
+def _import_asset(
+    library, tmp_path, *, asset_id, tags, provenance, width=32, height=24,
+):
     source = tmp_path / f"{asset_id}.png"
-    source.write_bytes(_png_bytes())
+    source.write_bytes(_png_bytes(width, height))
     return library.import_file(
         source, asset_id=asset_id, tags=tags, provenance=provenance
     )
@@ -298,11 +300,13 @@ def test_exact_script_subject_outweighs_generic_keyword_overlap(tmp_path):
         library, tmp_path, asset_id="generic-space",
         tags=("solar", "system", "question_reveal"),
         provenance=AssetProvenance(source="user-upload"),
+        width=3840, height=2160,
     )
     exact = _import_asset(
         library, tmp_path, asset_id="voyager-one",
         tags=("Voyager 1",),
         provenance=AssetProvenance(source="user-upload"),
+        width=512, height=512,
     )
 
     result = resolve_director_plan_visuals(
@@ -314,6 +318,32 @@ def test_exact_script_subject_outweighs_generic_keyword_overlap(tmp_path):
     assert result.shots[0].asset_id == exact.asset_id
     assert result.shots[0].asset_id != generic.asset_id
 
+
+
+def test_prefers_higher_resolution_asset_for_equal_semantic_matches(tmp_path):
+    script, narration_source, profile, plan = _plan()
+    library = VisualAssetLibrary(tmp_path / "library")
+    low_resolution = _import_asset(
+        library, tmp_path, asset_id="planet-low-resolution",
+        tags=("planet", "gravity"),
+        provenance=AssetProvenance(source="user-upload"),
+        width=320, height=180,
+    )
+    high_resolution = _import_asset(
+        library, tmp_path, asset_id="planet-high-resolution",
+        tags=("planet", "gravity"),
+        provenance=AssetProvenance(source="user-upload"),
+        width=1920, height=1080,
+    )
+
+    result = resolve_director_plan_visuals(
+        plan, script=script, narration_source=narration_source, profile=profile,
+        asset_library=library, approved=True, output_width=1280, output_height=720,
+    )
+
+    assert result.shots[0].status == "selected"
+    assert result.shots[0].asset_id == high_resolution.asset_id
+    assert result.shots[0].asset_id != low_resolution.asset_id
 
 
 def test_commons_acquisition_is_never_called_without_explicit_consent(tmp_path, monkeypatch):
