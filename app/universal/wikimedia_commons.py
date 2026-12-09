@@ -298,6 +298,7 @@ class WikimediaCommonsAcquirer:
 
         supported = {
             ".webm": "video/webm",
+            ".ogv": "video/ogg",
             ".mp4": "video/mp4",
             ".mov": "video/quicktime",
             ".mkv": "video/x-matroska",
@@ -389,7 +390,7 @@ class WikimediaCommonsAcquirer:
             raise WikimediaCommonsError("CC BY video requires recorded attribution")
         download_url = _validated_media_url(result.download_url)
         _validated_file_page_url(result.file_page_url)
-        if result.extension not in {".webm", ".mp4", ".mov", ".mkv"}:
+        if result.extension not in {".webm", ".ogv", ".mp4", ".mov", ".mkv"}:
             raise WikimediaCommonsError("Unsupported Commons video container")
         if isinstance(result.size_bytes, bool) or not isinstance(result.size_bytes, int) or result.size_bytes <= 0 or result.size_bytes > 500 * 1024 * 1024:
             raise WikimediaCommonsError("Commons video size is outside the supported limit")
