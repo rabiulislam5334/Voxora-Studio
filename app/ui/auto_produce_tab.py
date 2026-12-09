@@ -129,7 +129,7 @@ class AutoProduceTab(ttk.Frame):
         ).pack(anchor="w", pady=(8, 0))
         ttk.Checkbutton(
             info,
-            text="Allow Wikimedia Commons to search and import licensed still images for unmatched shots",
+            text="Allow Wikimedia Commons to search and automatically acquire licensed video footage and still images for unmatched shots",
             variable=self._use_commons_acquisition_var,
         ).pack(anchor="w", pady=(6, 0))
         ttk.Checkbutton(
@@ -144,7 +144,7 @@ class AutoProduceTab(ttk.Frame):
         ).pack(anchor="w", pady=(3, 0))
         ttk.Label(
             info,
-            text="When enabled, only short subject terms derived from the Director plan/narration are sent to Wikimedia Commons; "
+            text="When enabled, Voxora searches for matching video footage first when shot timing permits, then still images. Only short subject terms derived from the Director plan/narration are sent to Wikimedia Commons; "
                  "your full script and narration audio are not uploaded. Imported images retain source and licence details.",
             style="Muted.TLabel", wraplength=880, justify="left",
         ).pack(anchor="w", pady=(3, 0))
@@ -332,7 +332,7 @@ class AutoProduceTab(ttk.Frame):
             "Allow Wikimedia Commons acquisition?",
             "Voxora will send short visual-subject search terms to Wikimedia Commons and may download "
             "matching still images for shots without a suitable local asset. Your full script and narration "
-            "audio are not uploaded. Imported images keep source, creator, attribution and licence metadata. "
+            "audio are not uploaded. Imported media keeps source, creator, attribution and licence metadata. "
             "Search relevance is not proof of factual accuracy; review documentary images before publishing. "
             "Continue?",
             parent=self,
@@ -396,7 +396,7 @@ class AutoProduceTab(ttk.Frame):
                 visual_provider_id=visual_provider_id,
                 allow_network=False,
                 allow_api_key=False,
-                commons_acquirer=(WikimediaCommonsAcquirer() if allow_commons_acquisition else None),
+                commons_acquirer=(WikimediaCommonsAcquirer(ffmpeg=self._ctx.ffmpeg) if allow_commons_acquisition else None),
                 allow_commons_acquisition=allow_commons_acquisition,
                 captions=write_captions,
                 caption_destination=destination,
