@@ -1,8 +1,8 @@
 # Voxora Studio — Master Product Plan & Delivery Registry
 
-> Status: Active planning baseline (registry reconciled against `main` at `3ac1057` — PRs #80–#183 — on 2026-12-08; VXP-00.4 reconciliation PR; previously `1911f94`, PRs #80–#173, 2026-12-05)
+> Status: Active planning baseline (registry reconciled against `main` at `de82294` — PRs #80–#185 — on 2026-12-09; VXP-00.4 reconciliation PR; previously `3ac1057`, PRs #80–#183, 2026-12-08)
 > Canonical location: docs/PLANNING/README.md
-> Last reconciled: 2026-12-08 (previously 2026-12-05). Change control: [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md)
+> Last reconciled: 2026-12-09 (previously 2026-12-08). Change control: [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md)
 
 ## 0. Non-negotiable product identity and outcome
 
@@ -174,7 +174,7 @@ R-stage IDs remain those of the Master Specification. **VXP IDs** are proposed s
 | 00.1 | Recover Rev 0.3/0.4, R-1…R-13, SC/TS decisions | PARTIAL — Rev 0.4 recovered |
 | 00.2 | Transcribe exact 29 Modular Systems | DEFERRED — product owner confirmed not required for active product delivery (2026-11-21) |
 | 00.3 | Establish phase/PR/completion registry | IN PROGRESS — this document |
-| 00.4 | Map merged PRs to requirements, tests and remaining gaps | PARTIAL — PRs #80–#183 mapped to merge commits and tests in §5.1a (#174–#183 added 2026-12-08, CI not independently verified); T-01…T-73 and PC-1…PC-13 reconciled against Rev 0.4 in traceability §8 (close-out PR 2026-12-05). Not DONE: PRs #117, #122, #126, #132, #139, #143, #145, #152, #154, #155 UNVERIFIED; per-PR CI for most rows not independently verified; D3–D5 undecided |
+| 00.4 | Map merged PRs to requirements, tests and remaining gaps | PARTIAL — PRs #80–#185 mapped to merge commits and tests in §5.1a (#174–#183 added 2026-12-08; #185 added 2026-12-09 with its Ubuntu + Windows CI run recorded); T-01…T-73 and PC-1…PC-13 reconciled against Rev 0.4 in traceability §8 (close-out PR 2026-12-05). Not DONE: PRs #117, #122, #126, #132, #139, #143, #145, #152, #154, #155 UNVERIFIED; per-PR CI for most rows not independently verified; D3–D5 undecided |
 | 00.5 | Freeze duplicate-work/change-control rules | PARTIAL — [CHANGE_REQUESTS.md](./CHANGE_REQUESTS.md) records Rev 0.4 provenance, CR-0.4-01 (D1) and CR-0.4-02 (D2) APPROVED, and CR-0.4-03…05 (D3–D5) PROPOSED only; §7 rules unchanged |
 
 Historical inventory deferral: do not spend further work recovering the 29 Modular Systems list unless the product owner explicitly reopens it. This historical transcription is not a dependency for active VXP product delivery.
@@ -360,6 +360,10 @@ This is the main automation milestone. It integrates existing engines; it must n
 **10.5 implementation update (PR #119 merged; CI VERIFIED, PC verification NOT STARTED):** `app/universal/director_visual_acquisition.py` resolves each explicitly approved Director shot against the existing Visual Asset Library, verifies content/provenance/profile eligibility, deterministically ranks local matches, and can request one still image from an explicitly injected/selected VisualGenerationRuntime provider when no local match exists. Network/API-key consent remains explicit and off by default. Unresolved shots return diagnostics rather than fake assets.
 
 **Director visual variety refinement (2026-12-07; proposed PR):** the existing per-shot resolver now excludes already-selected local asset IDs, explicit layer groups and repeated source URIs while resolving later shots in the same plan. Opt-in Commons acquisition skips file pages already selected earlier in that plan. If no distinct verified visual can be acquired or generated, the resolver may reuse a verified local visual and records that reason in the shot diagnostic; it does not silently invent a replacement. This is a bounded VXP-05 continuity / VXP-10.5 acquisition refinement, not a new renderer or a guarantee that every shot has unique media.
+
+
+
+**Automatic Commons video-footage acquisition (PR #186 candidate; implementation branch `feat/vxp10-5-commons-video-acquisition`; CI PENDING):** The existing Wikimedia Commons acquirer is extended to search video file metadata, accept only bounded supported video containers with Public Domain, CC0, CC BY or CC BY-SA licence metadata, preserve creator/credit/licence/file-page provenance, stream downloads to disk (never buffer full video bytes in RAM), and validate the exact downloaded clip with FFprobe + FFmpeg before importing it into the existing content-addressed VisualAssetLibrary. When the user explicitly enables Commons acquisition, Auto Produce supplies measured shot spans; the Director tries a subject-matched real clip before still-image fallback, rejects generated/too-short/unlicensed/unsupported footage, and the existing FFmpeg shot compositor preserves the supplied narration as timing master. Full script and narration audio are not uploaded. This is one free, keyless source adapter—not a claim of broad stock-web coverage, semantic/factual verification, or PC acceptance. Pexels is not a current dependency: its official API page currently reports that new API-key issuance is paused. Target-PC verification remains NOT STARTED.
 
 **Director still-image → Film bridge (PR #123 merged; service-level integration):** `CinematicSkillAutoProduceWorkflow` accepts the active `ChannelProfile` and existing `VisualAssetLibrary`, calls the per-shot resolver after explicit plan approval, and passes selected/generated stills to the Cinematic Skill Film builder. The active procedural-fallback follow-up keeps verified stills as the preferred visual and routes unresolved shots to clearly labelled abstract motion graphics rather than fabricated documentary evidence. No Project scene binding is persisted. See [VXP-10.5 shot visual acquisition notes](../architecture/VXP_10_5_SHOT_VISUAL_ACQUISITION.md).
 
@@ -547,7 +551,7 @@ This registry records delivered PR scope, not completion of the entire associate
 
 **PR #110:** an earlier shared-project-session implementation was listed as open in an earlier issue listing; its open status is provisional (inferred on 2026-12-08 from `refs/pull/*/merge` refs, not verified through the GitHub UI or API), while PR #111 is the merged canonical delivery. **Correction 2026-12-08:** the earlier "superseded/duplicate" conclusion is not confirmed (see the §5.1a open-PR table); #110's disposition is UNRESOLVED pending owner review. Do not close, merge or re-implement it in the meantime.
 
-### 5.1a Registry addendum — PRs #80–#183 reconciled against `main` at `3ac1057` (2026-12-08; #80–#173 originally reconciled at `1911f94`, 2026-12-05)
+### 5.1a Registry addendum — PRs #80–#185 reconciled against `main` at `de82294` (2026-12-09; #80–#183 reconciled at `3ac1057`, 2026-12-08)
 
 This addendum **extends** §5.1; earlier rows and their boundaries are preserved. Each row names the merge commit on `main`, the test files that commit touched, and the CI evidence actually obtained. Evidence classes are kept separate: (a) **Linux local test run** by the reconciling author (2026-12-08, `main` `3ac1057`, Python 3.12, FFmpeg present: 1526 passed, 7 skipped; 5 UI test files excluded because the sandbox lacked `tkinter`; Skia-gated render tests skip) — this is **not** Windows CI and **not** CI VERIFIED; (b) **GitHub Actions** (`.github/workflows/tests.yml`: Ubuntu and Windows jobs on push to listed branches and on PRs to `main`; Skia-gated render tests are skipped there) — check-run results for #174–#183 were **not** obtained; (c) **target-PC verification** (Windows 10 / i5-8250U / 8 GB) — NOT STARTED for every row. "CI VERIFIED" appears only where a document or a GitHub check-run query supports it; **"not independently verified" means the merge commit's CI was not checked during this reconciliation (GitHub's unauthenticated API was rate-limited), not that it failed.** A merged PR is not a completed capability (§3). PC verification is NOT STARTED for every row.
 
@@ -648,6 +652,7 @@ This addendum **extends** §5.1; earlier rows and their boundaries are preserved
 | #181 | `0974979` | Reusable intent-selected object-motion presets (merge of PR branch) | VXP-06.9 / 10.6 | `tests/test_object_motion_presets.py` | not independently verified | Resolved single visuals only; see `docs/architecture/VXP_06_OBJECT_MOTION_PRESETS.md` |
 | #182 | `2f88092` | Preserve visual-QC failure diagnostics | VXP-10.3 / 09.10 | `tests/test_cinematic_skill_auto_produce.py` | not independently verified | QC threshold unchanged; diagnostics only |
 | #183 | `3ac1057` | Opaque backing plates for still scenes | VXP-10.5 / 10.13 | `tests/test_cinematic_skill_builder.py`, `tests/test_cinematic_skill_scene_backing_plate.py` | not independently verified | Visual-quality fix; PC visual review NOT STARTED |
+| #185 | `de82294` | Real video-footage import and exact shot-span compositing | VXP-10.5 | `tests/test_video_footage_auto_produce.py` | CI VERIFIED (Ubuntu + Windows; workflow run `48259007282`) | Optional local footage import; no automatic Internet video search/download; PC verification NOT STARTED |
 
 **Numbers with no merge commit on `main`.** #82, #83 and #101 are closed without merge (§5.1 history). For #117, #122, #126, #132, #139, #143, #145, #152, #154, #155 no merge commit carrying the number was found on `main`; each is **UNVERIFIED** and is not counted as implementation evidence until checked on GitHub.
 
