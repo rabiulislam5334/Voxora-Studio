@@ -285,6 +285,120 @@ class VisualAssetLibrary:
                 if staging_path is not None and staging_path.exists():
                     staging_path.unlink()
 
+    def import_video_file(
+        self,
+        source_path: os.PathLike[str] | str,
+        *,
+        validator,
+        asset_id: Optional[str] = None,
+        tags: tuple[str, ...] = (),
+        provenance: Optional[AssetProvenance] = None,
+        max_bytes: int = 500 * 1024 * 1024,
+    ) -> VisualAsset:
+        """Copy one local video clip into the shared catalog after validating the staged bytes.
+
+        ``validator(path, suffix)`` (see ``video_assets.make_video_validator``) runs on the
+        exact copied bytes and returns a VideoClipInfo. The catalog, content addressing and
+        symlink rules are the same as ``import_file``; clip audio is never used downstream.
+        """
+        from app.universal.video_assets import VIDEO_EXTENSIONS, VideoClipError
+
+        if not callable(validator):
+            raise AssetImportError("a video validator is required")
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+            raise AssetImportError("max_bytes must be a positive integer")
+        if provenance is not None and not isinstance(provenance, AssetProvenance):
+            raise AssetImportError("provenance must be AssetProvenance or null")
+        if asset_id is not None and (not isinstance(asset_id, str) or not asset_id.strip()):
+            raise AssetImportError("asset_id must be a non-empty string or null")
+        if isinstance(tags, (str, bytes)):
+            raise AssetImportError("tags must be a sequence of strings")
+        source = Path(source_path).expanduser()
+        if source.is_symlink():
+            raise AssetImportError("Symbolic-link source files are not accepted")
+        try:
+            source = source.resolve(strict=True)
+        except OSError as exc:
+            raise AssetImportError(f"Cannot access source file: {exc}") from exc
+        if not source.is_file():
+            raise AssetImportError("Source must be a regular file")
+        suffix = source.suffix.lower()
+        if suffix not in VIDEO_EXTENSIONS:
+            raise AssetImportError("File extension is not a supported video container")
+        with self._lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            staging_path: Optional[Path] = None
+            stored_path: Optional[Path] = None
+            created = False
+            try:
+                digest = hashlib.sha256()
+                count = 0
+                fd, name = tempfile.mkstemp(prefix=".voxora-import-", dir=str(self.root))
+                staging_path = Path(name)
+                with os.fdopen(fd, "wb") as output, source.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        count += len(chunk)
+                        if count > max_bytes:
+                            raise AssetImportError("Video exceeds configured maximum file size")
+                        digest.update(chunk)
+                        output.write(chunk)
+                    output.flush()
+                    os.fsync(output.fileno())
+                if count == 0:
+                    raise AssetImportError("Cannot import an empty file")
+                try:
+                    info = validator(staging_path, suffix)
+                except VideoClipError as exc:
+                    raise AssetImportError(str(exc)) from exc
+                content_hash = digest.hexdigest()
+                relative = Path("assets") / content_hash[:2] / f"{content_hash}{suffix}"
+                stored_path = self.root / relative
+                for directory in (self.root / "assets", stored_path.parent):
+                    if directory.is_symlink():
+                        raise AssetImportError("Refusing to write through a symbolic-link directory")
+                stored_path.parent.mkdir(parents=True, exist_ok=True)
+                if stored_path.is_symlink():
+                    raise AssetImportError("Refusing to write through a symbolic link")
+                if stored_path.exists():
+                    if self._hash_file(stored_path) != content_hash:
+                        raise AssetImportError("Content-addressed destination exists with different content")
+                else:
+                    os.replace(staging_path, stored_path)
+                    created = True
+                catalog = self.load_catalog()
+                resolved_id = asset_id or f"asset-{content_hash[:24]}"
+                existing = next((a for a in catalog.assets if a.asset_id == resolved_id), None)
+                if existing is not None:
+                    if existing.content_sha256 != content_hash:
+                        raise AssetImportError(f"Asset ID '{resolved_id}' already identifies different content")
+                    created = False
+                    return existing
+                asset = VisualAsset(
+                    asset_id=resolved_id, kind="video", location=relative.as_posix(),
+                    content_sha256=content_hash, media_type=info.media_type,
+                    width=info.width, height=info.height, tags=tuple(tags),
+                    provenance=provenance,
+                    metadata={
+                        "file_size_bytes": count, "duration_s": info.duration_s,
+                        "fps": info.fps, "video_codec": info.video_codec,
+                        "has_audio": info.has_audio,
+                    },
+                )
+                self._write_catalog(VisualAssetCatalog(
+                    catalog_id=catalog.catalog_id, assets=catalog.assets + (asset,),
+                    characters=catalog.characters, catalog_version=catalog.catalog_version,
+                    metadata=catalog.metadata, extra=catalog.extra,
+                ))
+                created = False
+                return asset
+            except (VisualAssetValidationError, TypeError) as exc:
+                raise AssetImportError(str(exc)) from exc
+            finally:
+                if created and stored_path is not None and stored_path.exists():
+                    stored_path.unlink()
+                if staging_path is not None and staging_path.exists():
+                    staging_path.unlink()
+
     def verify_asset(self, asset: VisualAsset) -> bool:
         """Verify that a catalog asset resolves inside this library and matches its hash."""
         if not isinstance(asset, VisualAsset):
