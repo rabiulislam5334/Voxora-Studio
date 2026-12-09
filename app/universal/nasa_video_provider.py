@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlencode, urlsplit
@@ -73,8 +72,9 @@ def _rights_status(data: dict) -> tuple[str, str, str]:
     combined = " ".join((title, description, creator)).casefold()
     if any(token in combined for token in ("all rights reserved", "copyright", "©", "courtesy of", "used with permission", "third-party")):
         return "restricted", creator, "NASA metadata contains a copyright or third-party rights indicator."
-    if not creator or "nasa" not in creator.casefold():
-        return "review_required", creator, "NASA creator/credit metadata does not explicitly identify NASA."
+    credit_fields = [value for value in (photographer, secondary) if value]
+    if not credit_fields or any("nasa" not in value.casefold() for value in credit_fields):
+        return "review_required", creator, "Every supplied NASA creator/credit field must explicitly identify NASA."
     return "approved", creator, "NASA creator credit is explicit; review the NASA media-use policy before publication."
 
 
@@ -118,8 +118,10 @@ class NASAVideoFootageProvider:
 
     def search(
         self, query: str, constraints: VideoSearchConstraints,
-        cancel=None,
+        *, allow_network: bool = False, cancel=None,
     ) -> tuple[VideoFootageCandidate, ...]:
+        if allow_network is not True:
+            raise NASAVideoProviderError("Explicit network consent is required for NASA search")
         if not isinstance(constraints, VideoSearchConstraints):
             raise NASAVideoProviderError("constraints must be VideoSearchConstraints")
         if not isinstance(query, str) or not query.strip():
@@ -201,9 +203,11 @@ class NASAVideoFootageProvider:
 
     def download(
         self, candidate: VideoFootageCandidate, destination: Path,
-        *, max_bytes: int = 500 * 1024 * 1024, cancel=None,
+        *, allow_network: bool = False, max_bytes: int = 500 * 1024 * 1024, cancel=None,
         progress: Callable[[int, int | None], None] | None = None,
     ) -> Path:
+        if allow_network is not True:
+            raise NASAVideoProviderError("Explicit network consent is required for NASA download")
         if not isinstance(candidate, VideoFootageCandidate) or candidate.provider_id != self.provider_id:
             raise NASAVideoProviderError("candidate does not belong to the NASA provider")
         if not candidate.auto_eligible:
