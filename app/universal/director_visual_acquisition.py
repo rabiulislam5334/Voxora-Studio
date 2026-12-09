@@ -504,30 +504,35 @@ def _acquire_commons_video(
         candidates = acquirer.search_videos(query, allow_network=True, limit=8)
         if cancel is not None:
             cancel.raise_if_cancelled()
-        for candidate in candidates:
-            if cancel is not None:
-                cancel.raise_if_cancelled()
-            if (
-                candidate.file_page_url in exclude_source_uris
-                or not _commons_result_matches_shot(candidate, shot, narration_text)
-            ):
-                continue
+    except (WikimediaCommonsError, OSError, ValueError):
+        return None
+
+    for candidate in candidates:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
+        if (
+            candidate.file_page_url in exclude_source_uris
+            or not _commons_result_matches_shot(candidate, shot, narration_text)
+        ):
+            continue
+        try:
             asset = acquirer.import_video_result(
                 candidate, library, allow_network=True,
                 min_duration_s=max(1.0, measured_duration),
             )
-            if (
-                asset.kind != "video"
-                or not library.verify_asset(asset)
-                or not _rights_eligible(asset)
-                or not _profile_eligible(asset, profile.profile_id)
-                or float(asset.metadata.get("duration_s", 0.0)) < measured_duration
-            ):
-                continue
-            library.resolve_asset_path(asset)
-            return asset
-    except (WikimediaCommonsError, AssetImportError, OSError, ValueError):
-        return None
+        except (WikimediaCommonsError, AssetImportError, OSError, ValueError):
+            # A corrupt or too-short result must not prevent trying later candidates.
+            continue
+        if (
+            asset.kind != "video"
+            or not library.verify_asset(asset)
+            or not _rights_eligible(asset)
+            or not _profile_eligible(asset, profile.profile_id)
+            or float(asset.metadata.get("duration_s", 0.0)) < measured_duration
+        ):
+            continue
+        library.resolve_asset_path(asset)
+        return asset
     return None
 
 
