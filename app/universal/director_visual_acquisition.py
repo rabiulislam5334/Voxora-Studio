@@ -191,6 +191,8 @@ def _rank_local_assets(
     exclude_source_uris: frozenset[str] = frozenset(),
     media: str = "image",
     min_duration_s: float = 0.0,
+    target_width: int = 1280,
+    target_height: int = 720,
 ) -> tuple[Optional[tuple[VisualAsset, int]], tuple[str, ...]]:
     prompt_terms = _tokens(narration_text)
     intent = getattr(shot.intent, "value", str(shot.intent))
