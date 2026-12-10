@@ -694,7 +694,7 @@ def resolve_director_plan_visuals(
                 shot, narration_text, catalog, asset_library, profile,
                 exclude_asset_ids=frozenset(used_asset_ids),
                 exclude_source_uris=frozenset(used_source_uris),
-                media="video", min_duration_s=float(measured),
+                media="video", min_duration_s=min(float(measured), MIN_VIDEO_FOOTAGE_SECONDS),
                 target_width=output_width, target_height=output_height,
             )
         if video_match is not None and (
