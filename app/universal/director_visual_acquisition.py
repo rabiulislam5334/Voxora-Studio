@@ -550,7 +550,7 @@ def _acquire_commons_video(
         try:
             asset = acquirer.import_video_result(
                 candidate, library, allow_network=True,
-                min_duration_s=max(1.0, measured_duration),
+                min_duration_s=min(measured_duration, MIN_VIDEO_FOOTAGE_SECONDS),
             )
         except (WikimediaCommonsError, AssetImportError, OSError, ValueError):
             # A corrupt or too-short result must not prevent trying later candidates.
