@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 
+MIN_VIDEO_FOOTAGE_SECONDS = 2.0
+
+
 class VideoFootageError(RuntimeError):
     """Raised when a video clip cannot be composited into the film."""
 
