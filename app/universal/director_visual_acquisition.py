@@ -70,6 +70,8 @@ class ShotVisualResolution:
     visual_layers: tuple[ShotVisualLayerResolution, ...] = ()
     # "image" (still or layer group) or "video" (a real, non-generated clip).
     media_kind: str = "image"
+    shot_duration_s: Optional[float] = None
+    media_duration_s: Optional[float] = None
 
 
 @dataclass(frozen=True)
