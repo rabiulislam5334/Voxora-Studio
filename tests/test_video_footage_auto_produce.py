@@ -200,6 +200,34 @@ def test_resolver_selects_real_clip_only_with_measured_timing_and_enough_length(
         _resolve(tmp_path, library, bundle, shot_durations=[1.0])
 
 
+def test_resolver_selects_useful_shorter_clip_and_records_coverage(tmp_path):
+    bundle = _plan()
+    shot_id = bundle[3].shots[0].shot_id
+    library = _library(tmp_path)
+    clip = _make(tmp_path / "partial.mp4", "testsrc2", seconds=2.5)
+    _import_clip(library, clip)
+
+    result = _resolve(tmp_path, library, bundle, shot_durations={shot_id: 5.0})
+    first = result.shots[0]
+
+    assert (first.status, first.media_kind, first.asset_id) == ("selected", "video", "clip-planet")
+    assert first.shot_duration_s == pytest.approx(5.0)
+    assert first.media_duration_s == pytest.approx(2.5, abs=0.2)
+    assert "covers 2.50s" in first.diagnostic
+
+
+def test_resolver_rejects_footage_below_minimum_useful_duration(tmp_path):
+    bundle = _plan()
+    shot_id = bundle[3].shots[0].shot_id
+    library = _library(tmp_path)
+    _import_clip(library, _make(tmp_path / "too-short.mp4", "testsrc2", seconds=1.5))
+
+    result = _resolve(tmp_path, library, bundle, shot_durations={shot_id: 5.0})
+
+    assert result.shots[0].media_kind == "image"
+    assert result.shots[0].asset_id is None
+
+
 def test_generated_and_unlicensed_clips_are_never_footage(tmp_path):
     bundle = _plan()
     shot0 = bundle[3].shots[0].shot_id
