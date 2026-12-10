@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Mapping, Optional
 from uuid import uuid4
@@ -26,6 +26,7 @@ from app.universal.visual_generation_runtime import (
     VisualGenerationRuntime,
     VisualGenerationRuntimeError,
 )
+from app.universal.video_footage_auto_produce import MIN_VIDEO_FOOTAGE_SECONDS
 from app.universal.wikimedia_commons import WikimediaCommonsAcquirer, WikimediaCommonsError
 
 _STOP_WORDS = frozenset({
@@ -69,6 +70,8 @@ class ShotVisualResolution:
     visual_layers: tuple[ShotVisualLayerResolution, ...] = ()
     # "image" (still or layer group) or "video" (a real, non-generated clip).
     media_kind: str = "image"
+    shot_duration_s: Optional[float] = None
+    media_duration_s: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -215,8 +218,9 @@ def _rank_local_assets(
         if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
             continue
         if media == "video":
-            # Only genuine, non-generated footage may enter the footage path, and a
-            # clip must cover the whole shot: it is never looped, slowed or frozen.
+            # Only genuine, non-generated footage may enter this path. A useful
+            # clip may cover the opening portion of a longer shot; it is never
+            # looped, slowed or frozen.
             if asset.provenance.source.startswith("generated:"):
                 continue
             duration = asset.metadata.get("duration_s")
@@ -546,7 +550,7 @@ def _acquire_commons_video(
         try:
             asset = acquirer.import_video_result(
                 candidate, library, allow_network=True,
-                min_duration_s=max(1.0, measured_duration),
+                min_duration_s=min(measured_duration, MIN_VIDEO_FOOTAGE_SECONDS),
             )
         except (WikimediaCommonsError, AssetImportError, OSError, ValueError):
             # A corrupt or too-short result must not prevent trying later candidates.
@@ -556,7 +560,7 @@ def _acquire_commons_video(
             or not library.verify_asset(asset)
             or not _rights_eligible(asset)
             or not _profile_eligible(asset, profile.profile_id)
-            or float(asset.metadata.get("duration_s", 0.0)) < measured_duration
+            or float(asset.metadata.get("duration_s", 0.0)) < min(measured_duration, MIN_VIDEO_FOOTAGE_SECONDS)
         ):
             continue
         library.resolve_asset_path(asset)
@@ -690,7 +694,7 @@ def resolve_director_plan_visuals(
                 shot, narration_text, catalog, asset_library, profile,
                 exclude_asset_ids=frozenset(used_asset_ids),
                 exclude_source_uris=frozenset(used_source_uris),
-                media="video", min_duration_s=float(measured),
+                media="video", min_duration_s=min(float(measured), MIN_VIDEO_FOOTAGE_SECONDS),
                 target_width=output_width, target_height=output_height,
             )
         if video_match is not None and (
@@ -710,9 +714,10 @@ def resolve_director_plan_visuals(
                 match_score=score,
                 media_kind="video",
                 diagnostic=(
-                    "Selected a content-verified, non-generated local video clip long enough "
-                    f"for the {float(measured):.2f}s shot; its first {float(measured):.2f}s will be "
-                    "used (never looped or frozen). Source and licence review remains required."
+                    "Selected a content-verified, non-generated local video clip. "
+                    f"It covers {min(float(asset.metadata.get('duration_s', 0.0)), float(measured)):.2f}s "
+                    f"of the {float(measured):.2f}s shot; the Film fallback resumes when footage ends. "
+                    "The clip is never looped, slowed or frozen. Source and licence review remains required."
                 ),
             ))
             continue
@@ -744,8 +749,9 @@ def resolve_director_plan_visuals(
                     source="wikimedia-commons", match_score=25, media_kind="video",
                     diagnostic=(
                         "Automatically acquired and validated a subject-matched Wikimedia Commons video "
-                        f"clip ({float(asset.metadata.get('duration_s', 0.0)):.2f}s) for a "
-                        f"{float(measured):.2f}s shot. Review the file page, attribution and factual context."
+                        f"clip ({float(asset.metadata.get('duration_s', 0.0)):.2f}s) covering part or all of a "
+                        f"{float(measured):.2f}s shot. The Film fallback resumes at clip end; footage is never "
+                        "looped, slowed or frozen. Review the file page, attribution and factual context."
                     ),
                 ))
                 continue
@@ -943,9 +949,32 @@ def resolve_director_plan_visuals(
             diagnostic="Generated and imported one still image; model/media rights review remains required.",
         ))
 
+    # Refresh after optional Commons imports, then attach measured per-shot
+    # durations so the attribution manifest can report actual footage coverage.
+    final_assets = {asset.asset_id: asset for asset in asset_library.load_catalog().assets}
+    coverage_resolutions = []
+    for item in resolved:
+        measured = (shot_durations or {}).get(item.shot_id)
+        if (
+            isinstance(measured, bool) or not isinstance(measured, (int, float))
+            or not math.isfinite(float(measured)) or float(measured) <= 0
+        ):
+            measured = None
+        asset = final_assets.get(item.asset_id) if item.asset_id else None
+        media_duration = None
+        if item.media_kind == "video" and asset is not None:
+            value = asset.metadata.get("duration_s")
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+                media_duration = float(value)
+        coverage_resolutions.append(replace(
+            item,
+            shot_duration_s=float(measured) if measured is not None else None,
+            media_duration_s=media_duration,
+        ))
+
     return DirectorVisualResolution(
         plan_id=plan.plan_id,
         source_fingerprint=plan.source_fingerprint,
         profile_id=plan.profile_id,
-        shots=tuple(resolved),
+        shots=tuple(coverage_resolutions),
     )

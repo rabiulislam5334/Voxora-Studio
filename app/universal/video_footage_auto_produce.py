@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 
+MIN_VIDEO_FOOTAGE_SECONDS = 2.0
+
+
 class VideoFootageError(RuntimeError):
     """Raised when a video clip cannot be composited into the film."""
 
@@ -119,9 +122,11 @@ def composite_video_footage(
             length = None if video is None else (
                 video.duration_s if video.duration_s is not None else media.format_duration_s
             )
-            if length is None or length + 1.0 / fps < count / fps:
+            required_length = min(count / fps, MIN_VIDEO_FOOTAGE_SECONDS)
+            if length is None or length + 1.0 / fps < required_length:
                 raise VideoFootageError(
-                    f"video clip for {clip.director_shot_id} is shorter than its {count / fps:.2f}s shot"
+                    f"video clip for {clip.director_shot_id} is shorter than the "
+                    f"{required_length:.2f}s minimum useful footage span"
                 )
         inputs.extend(["-i", str(path)])
         start_s, end_s = start_frame / fps, end_frame / fps

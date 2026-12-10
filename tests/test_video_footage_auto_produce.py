@@ -193,11 +193,41 @@ def test_resolver_selects_real_clip_only_with_measured_timing_and_enough_length(
     enough = _resolve(tmp_path, library, bundle, shot_durations={shot_ids[0]: 3.0})
     first = enough.shots[0]
     assert (first.status, first.media_kind, first.asset_id) == ("selected", "video", "clip-planet")
-    assert "never looped or frozen" in first.diagnostic
-    too_long = _resolve(tmp_path, library, bundle, shot_durations={shot_ids[0]: 9.0})
-    assert too_long.shots[0].media_kind == "image" and too_long.shots[0].asset_id is None
+    assert "never looped" in first.diagnostic and "frozen" in first.diagnostic
+    longer_shot = _resolve(tmp_path, library, bundle, shot_durations={shot_ids[0]: 9.0})
+    assert longer_shot.shots[0].media_kind == "video"
+    assert longer_shot.shots[0].shot_duration_s == pytest.approx(9.0)
+    assert longer_shot.shots[0].media_duration_s == pytest.approx(4.0, abs=0.2)
     with pytest.raises(ShotVisualAcquisitionError):
         _resolve(tmp_path, library, bundle, shot_durations=[1.0])
+
+
+def test_resolver_selects_useful_shorter_clip_and_records_coverage(tmp_path):
+    bundle = _plan()
+    shot_id = bundle[3].shots[0].shot_id
+    library = _library(tmp_path)
+    clip = _make(tmp_path / "partial.mp4", "testsrc2", seconds=2.5)
+    _import_clip(library, clip)
+
+    result = _resolve(tmp_path, library, bundle, shot_durations={shot_id: 5.0})
+    first = result.shots[0]
+
+    assert (first.status, first.media_kind, first.asset_id) == ("selected", "video", "clip-planet")
+    assert first.shot_duration_s == pytest.approx(5.0)
+    assert first.media_duration_s == pytest.approx(2.5, abs=0.2)
+    assert "covers 2.50s" in first.diagnostic
+
+
+def test_resolver_rejects_footage_below_minimum_useful_duration(tmp_path):
+    bundle = _plan()
+    shot_id = bundle[3].shots[0].shot_id
+    library = _library(tmp_path)
+    _import_clip(library, _make(tmp_path / "too-short.mp4", "testsrc2", seconds=1.5))
+
+    result = _resolve(tmp_path, library, bundle, shot_durations={shot_id: 5.0})
+
+    assert result.shots[0].media_kind == "image"
+    assert result.shots[0].asset_id is None
 
 
 def test_generated_and_unlicensed_clips_are_never_footage(tmp_path):
@@ -421,8 +451,17 @@ def test_composite_rejects_short_clip_overlap_unknown_shot_and_symlink_inputs(tm
             fps=fps, width=w, height=h, total_frames=6 * fps,
         )
 
-    with pytest.raises(VideoFootageError, match="shorter"):
+    with pytest.raises(VideoFootageError, match="minimum useful footage span"):
         run([VideoFootageClip("a", str(short))], {"a": (1.0, 4.0)}, "w1")
+
+    partial = _make(tmp_path / "partial.mp4", "testsrc2", seconds=2, size="640x360", rate=24)
+    partial_out = run([VideoFootageClip("a", str(partial))], {"a": (1.0, 4.0)}, "w-partial")
+    base_rgb = _mean_rgb(base, 4.5)
+    footage_rgb = _mean_rgb(partial_out, 1.5)
+    resumed_base_rgb = _mean_rgb(partial_out, 3.5)
+    assert _distance(base_rgb, footage_rgb) > 25
+    assert _distance(base_rgb, resumed_base_rgb) < 6
+
     with pytest.raises(VideoFootageError, match="no measured span"):
         run([VideoFootageClip("a", str(long_))], {}, "w2")
     with pytest.raises(VideoFootageError, match="overlap"):
