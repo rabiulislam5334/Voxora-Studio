@@ -749,8 +749,9 @@ def resolve_director_plan_visuals(
                     source="wikimedia-commons", match_score=25, media_kind="video",
                     diagnostic=(
                         "Automatically acquired and validated a subject-matched Wikimedia Commons video "
-                        f"clip ({float(asset.metadata.get('duration_s', 0.0)):.2f}s) for a "
-                        f"{float(measured):.2f}s shot. Review the file page, attribution and factual context."
+                        f"clip ({float(asset.metadata.get('duration_s', 0.0)):.2f}s) covering part or all of a "
+                        f"{float(measured):.2f}s shot. The Film fallback resumes at clip end; footage is never "
+                        "looped, slowed or frozen. Review the file page, attribution and factual context."
                     ),
                 ))
                 continue
