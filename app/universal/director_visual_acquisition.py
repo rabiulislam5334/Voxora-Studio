@@ -714,9 +714,10 @@ def resolve_director_plan_visuals(
                 match_score=score,
                 media_kind="video",
                 diagnostic=(
-                    "Selected a content-verified, non-generated local video clip long enough "
-                    f"for the {float(measured):.2f}s shot; its first {float(measured):.2f}s will be "
-                    "used (never looped or frozen). Source and licence review remains required."
+                    "Selected a content-verified, non-generated local video clip. "
+                    f"It covers {min(float(asset.metadata.get('duration_s', 0.0)), float(measured)):.2f}s "
+                    f"of the {float(measured):.2f}s shot; the Film fallback resumes when footage ends. "
+                    "The clip is never looped, slowed or frozen. Source and licence review remains required."
                 ),
             ))
             continue
