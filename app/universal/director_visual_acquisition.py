@@ -560,7 +560,7 @@ def _acquire_commons_video(
             or not library.verify_asset(asset)
             or not _rights_eligible(asset)
             or not _profile_eligible(asset, profile.profile_id)
-            or float(asset.metadata.get("duration_s", 0.0)) < measured_duration
+            or float(asset.metadata.get("duration_s", 0.0)) < min(measured_duration, MIN_VIDEO_FOOTAGE_SECONDS)
         ):
             continue
         library.resolve_asset_path(asset)
