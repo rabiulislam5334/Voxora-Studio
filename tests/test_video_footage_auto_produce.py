@@ -193,9 +193,11 @@ def test_resolver_selects_real_clip_only_with_measured_timing_and_enough_length(
     enough = _resolve(tmp_path, library, bundle, shot_durations={shot_ids[0]: 3.0})
     first = enough.shots[0]
     assert (first.status, first.media_kind, first.asset_id) == ("selected", "video", "clip-planet")
-    assert "never looped or frozen" in first.diagnostic
-    too_long = _resolve(tmp_path, library, bundle, shot_durations={shot_ids[0]: 9.0})
-    assert too_long.shots[0].media_kind == "image" and too_long.shots[0].asset_id is None
+    assert "never looped" in first.diagnostic and "frozen" in first.diagnostic
+    longer_shot = _resolve(tmp_path, library, bundle, shot_durations={shot_ids[0]: 9.0})
+    assert longer_shot.shots[0].media_kind == "video"
+    assert longer_shot.shots[0].shot_duration_s == pytest.approx(9.0)
+    assert longer_shot.shots[0].media_duration_s == pytest.approx(4.0, abs=0.2)
     with pytest.raises(ShotVisualAcquisitionError):
         _resolve(tmp_path, library, bundle, shot_durations=[1.0])
 
