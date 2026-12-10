@@ -449,8 +449,17 @@ def test_composite_rejects_short_clip_overlap_unknown_shot_and_symlink_inputs(tm
             fps=fps, width=w, height=h, total_frames=6 * fps,
         )
 
-    with pytest.raises(VideoFootageError, match="shorter"):
+    with pytest.raises(VideoFootageError, match="minimum useful footage span"):
         run([VideoFootageClip("a", str(short))], {"a": (1.0, 4.0)}, "w1")
+
+    partial = _make(tmp_path / "partial.mp4", "testsrc2", seconds=2, size="640x360", rate=24)
+    partial_out = run([VideoFootageClip("a", str(partial))], {"a": (1.0, 4.0)}, "w-partial")
+    base_rgb = _mean_rgb(base, 4.5)
+    footage_rgb = _mean_rgb(partial_out, 1.5)
+    resumed_base_rgb = _mean_rgb(partial_out, 3.5)
+    assert _distance(base_rgb, footage_rgb) > 25
+    assert _distance(base_rgb, resumed_base_rgb) < 6
+
     with pytest.raises(VideoFootageError, match="no measured span"):
         run([VideoFootageClip("a", str(long_))], {}, "w2")
     with pytest.raises(VideoFootageError, match="overlap"):
