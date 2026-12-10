@@ -218,8 +218,9 @@ def _rank_local_assets(
         if not _rights_eligible(asset) or not _profile_eligible(asset, profile.profile_id):
             continue
         if media == "video":
-            # Only genuine, non-generated footage may enter the footage path, and a
-            # clip must cover the whole shot: it is never looped, slowed or frozen.
+            # Only genuine, non-generated footage may enter this path. A useful
+            # clip may cover the opening portion of a longer shot; it is never
+            # looped, slowed or frozen.
             if asset.provenance.source.startswith("generated:"):
                 continue
             duration = asset.metadata.get("duration_s")
