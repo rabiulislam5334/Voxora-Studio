@@ -73,12 +73,37 @@ def build_visual_attribution_manifest(
                 })
             record["visual_layers"] = layer_records
         shots.append(record)
+    coverage = []
+    for shot in resolution.shots:
+        shot_duration = shot.shot_duration_s
+        footage_duration = shot.media_duration_s if shot.media_kind == "video" else None
+        footage_used = (
+            min(shot_duration, footage_duration)
+            if shot_duration is not None and footage_duration is not None else 0.0
+        )
+        coverage.append({
+            "shot_id": shot.shot_id,
+            "scene_id": shot.scene_id,
+            "status": shot.status,
+            "visual_kind": (
+                "video-footage" if shot.media_kind == "video" and shot.asset_id
+                else "still-or-layer" if shot.asset_id else "unresolved"
+            ),
+            "shot_duration_s": shot_duration,
+            "footage_duration_s": footage_duration,
+            "footage_coverage_ratio": (
+                round(footage_used / shot_duration, 4)
+                if shot_duration is not None and shot_duration > 0 else 0.0
+            ),
+            "diagnostic": shot.diagnostic,
+        })
     return {
         "schema_version": 1,
         "plan_id": resolution.plan_id,
         "script_sha256": resolution.source_fingerprint,
         "profile_id": resolution.profile_id,
         "shots": shots,
+        "coverage": coverage,
     }
 
 
