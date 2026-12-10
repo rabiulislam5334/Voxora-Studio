@@ -949,9 +949,32 @@ def resolve_director_plan_visuals(
             diagnostic="Generated and imported one still image; model/media rights review remains required.",
         ))
 
+    # Refresh after optional Commons imports, then attach measured per-shot
+    # durations so the attribution manifest can report actual footage coverage.
+    final_assets = {asset.asset_id: asset for asset in asset_library.load_catalog().assets}
+    coverage_resolutions = []
+    for item in resolved:
+        measured = (shot_durations or {}).get(item.shot_id)
+        if (
+            isinstance(measured, bool) or not isinstance(measured, (int, float))
+            or not math.isfinite(float(measured)) or float(measured) <= 0
+        ):
+            measured = None
+        asset = final_assets.get(item.asset_id) if item.asset_id else None
+        media_duration = None
+        if item.media_kind == "video" and asset is not None:
+            value = asset.metadata.get("duration_s")
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+                media_duration = float(value)
+        coverage_resolutions.append(replace(
+            item,
+            shot_duration_s=float(measured) if measured is not None else None,
+            media_duration_s=media_duration,
+        ))
+
     return DirectorVisualResolution(
         plan_id=plan.plan_id,
         source_fingerprint=plan.source_fingerprint,
         profile_id=plan.profile_id,
-        shots=tuple(resolved),
+        shots=tuple(coverage_resolutions),
     )
