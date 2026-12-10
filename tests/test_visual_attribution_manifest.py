@@ -125,6 +125,40 @@ def test_manifest_serialization_is_deterministic_and_valid_json():
     assert json.loads(first)["schema_version"] == 1
 
 
+def test_manifest_reports_footage_and_fallback_coverage_per_shot():
+    video = VisualAsset(
+        asset_id="short-video", kind="video", location="assets/short-video.mp4",
+        content_sha256="f" * 64, media_type="video/mp4", width=1280, height=720,
+        provenance=AssetProvenance(source="wikimedia-commons", license="CC BY 4.0"),
+    )
+    resolution = DirectorVisualResolution(
+        plan_id="coverage-plan", source_fingerprint="1" * 64, profile_id="quasivanta",
+        shots=(
+            ShotVisualResolution(
+                shot_id="shot-footage", scene_id="scene-1", status="selected",
+                asset_id=video.asset_id, asset_path="private/short-video.mp4",
+                source="wikimedia-commons", media_kind="video",
+                shot_duration_s=4.0, media_duration_s=2.0,
+                diagnostic="2 seconds of footage; fallback resumes after clip end.",
+            ),
+            ShotVisualResolution(
+                shot_id="shot-fallback", scene_id="scene-2", status="unresolved",
+                shot_duration_s=3.0, diagnostic="No eligible footage; procedural fallback.",
+            ),
+        ),
+    )
+    catalog = VisualAssetCatalog(catalog_id="coverage-catalog", assets=(video,))
+
+    report = build_visual_attribution_manifest(resolution, catalog)["coverage"]
+
+    assert report[0]["visual_kind"] == "video-footage"
+    assert report[0]["footage_coverage_ratio"] == 0.5
+    assert report[0]["footage_duration_s"] == 2.0
+    assert report[1]["visual_kind"] == "unresolved"
+    assert report[1]["footage_coverage_ratio"] == 0.0
+    assert "procedural fallback" in report[1]["diagnostic"]
+
+
 def test_manifest_rejects_missing_asset_record():
     resolution, catalog = _fixture()
     broken = DirectorVisualResolution(
