@@ -667,26 +667,22 @@ class CinematicSkillAutoProduceWorkflow:
                             "active ChannelProfile does not match profile_id"
                         )
                     resolver_extra = {}
+                    # Always measure Director shot spans. The resolver uses these
+                    # for footage selection when enabled and the manifest uses them
+                    # to explain per-shot visual/fallback coverage even without clips.
+                    total_for_spans = max(1, math.ceil(float(doc.duration) * fps - 1e-9))
                     try:
-                        has_video_assets = any(
-                            item.kind == "video" for item in asset_library.load_catalog().assets
-                        )
-                    except Exception:
-                        has_video_assets = False
-                    if has_video_assets or allow_commons_acquisition:
-                        total_for_spans = max(1, math.ceil(float(doc.duration) * fps - 1e-9))
-                        try:
-                            measured_spans = director_shot_spans(director_shots, doc)
-                        except VideoFootageError as exc:
-                            raise CinematicSkillAutoProduceError(
-                                f"cannot measure Director shot spans: {exc}"
-                            ) from exc
-                        resolver_extra["shot_durations"] = {
-                            shot_id: (end - start) / fps
-                            for shot_id, span in measured_spans.items()
-                            for start, end in (frame_span(span, fps, total_for_spans),)
-                            if end > start
-                        }
+                        measured_spans = director_shot_spans(director_shots, doc)
+                    except VideoFootageError as exc:
+                        raise CinematicSkillAutoProduceError(
+                            f"cannot measure Director shot spans: {exc}"
+                        ) from exc
+                    resolver_extra["shot_durations"] = {
+                        shot_id: (end - start) / fps
+                        for shot_id, span in measured_spans.items()
+                        for start, end in (frame_span(span, fps, total_for_spans),)
+                        if end > start
+                    }
                     try:
                         visual_resolution = self._visual_resolver(
                             director_plan,
