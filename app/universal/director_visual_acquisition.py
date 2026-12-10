@@ -26,6 +26,7 @@ from app.universal.visual_generation_runtime import (
     VisualGenerationRuntime,
     VisualGenerationRuntimeError,
 )
+from app.universal.video_footage_auto_produce import MIN_VIDEO_FOOTAGE_SECONDS
 from app.universal.wikimedia_commons import WikimediaCommonsAcquirer, WikimediaCommonsError
 
 _STOP_WORDS = frozenset({
