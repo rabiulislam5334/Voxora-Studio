@@ -698,3 +698,8 @@ def test_muxer_rejects_a_video_that_is_black_from_start_to_end(tmp_path, monkeyp
     with pytest.raises(CinematicSkillAutoProduceError, match="sustained black interval"):
         run()
     assert not destination.exists() and not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_auto_produce_defaults_to_full_frame_cover_for_still_images(tmp_path):
+    workflow = CinematicSkillAutoProduceWorkflow(_ffmpeg(tmp_path))
+    assert workflow._film_builder._image_fit == "cover"
