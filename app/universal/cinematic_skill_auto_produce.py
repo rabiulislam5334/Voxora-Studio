@@ -414,7 +414,7 @@ class CinematicSkillAutoProduceWorkflow:
             raise TypeError("ffmpeg must be an FFmpegTool")
         self._ffmpeg = ffmpeg
         self._aligner = aligner or StableTsNarrationAligner()
-        self._film_builder = film_builder or CinematicSkillFilmBuilder()
+        self._film_builder = film_builder or CinematicSkillFilmBuilder(image_fit="cover")
         self._renderer = renderer or CinematicSkillRenderCoordinator()
         self._visual_resolver = visual_resolver or resolve_director_plan_visuals
         if not callable(getattr(self._aligner, "align", None)):
