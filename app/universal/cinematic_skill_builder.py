@@ -148,9 +148,13 @@ class _AnimatedFilmPrint:
     WORLD_WIDTH = 3200.0
     WORLD_HEIGHT = 1800.0
 
-    def __init__(self, item, motion, *, start_seconds, fps, target_id="visual"):
+    def __init__(self, item, motion, *, start_seconds, fps, target_id="visual", width_scale=1.0):
         self.item = item
         self.motion = motion
+        # Full-frame (cover) images draw wider than the Director's 2500-unit base
+        # print. Element width tracks are authored against that base, so the drawn
+        # width is scaled while position maths keeps using the unscaled fraction.
+        self.width_scale = float(width_scale) if width_scale and width_scale > 0 else 1.0
         self.start_seconds = float(start_seconds)
         self.fps = int(fps)
         self.target_id = target_id
@@ -207,7 +211,7 @@ class _AnimatedFilmPrint:
         x, y, width, rotation = self._base
         opacity = 1.0
         x_position = y_position = None
-        width_fraction = width / self.WORLD_WIDTH
+        width_fraction = width / self.WORLD_WIDTH / self.width_scale
         for value in evaluated.values:
             if value.target_type != "element" or value.target_id != self.target_id:
                 continue
@@ -218,7 +222,7 @@ class _AnimatedFilmPrint:
                 y_position = value.value
             elif prop == "width":
                 width_fraction = value.value
-                width = self.WORLD_WIDTH * value.value
+                width = self.WORLD_WIDTH * value.value * self.width_scale
             elif prop == "rotation_degrees":
                 rotation = value.value
             elif prop == "opacity":
@@ -228,7 +232,7 @@ class _AnimatedFilmPrint:
             x = self._base[0] + (x_position + width_fraction / 2 - 0.5) * self.WORLD_WIDTH
         if y_position is not None:
             _, base_height = self.item.size(res)
-            height_fraction = base_height / self.WORLD_HEIGHT
+            height_fraction = base_height / self.WORLD_HEIGHT / self.width_scale
             y = self._base[1] + (y_position + height_fraction / 2 - 0.5) * self.WORLD_HEIGHT
 
         self._last_transform = (x, y, width, rotation)
@@ -325,6 +329,13 @@ class CinematicSkillFilmBuilder:
         "action": (1.05, 1600, 0.50),
         "environment_wide": (0.88, 2100, 0.42),
     }
+
+    IMAGE_FITS = frozenset({"print", "cover"})
+    # Landscape-ish stills fill the 16:9 frame; portrait/square ones would be
+    # cropped too hard, so they keep the framed print treatment.
+    COVER_MIN_ASPECT = 1.2
+    COVER_MAX_ASPECT = 3.0
+    COVER_MAX_WIDTH = 5600.0   # stays clear of the neighbouring scene (SCENE_SPACING)
 
     @staticmethod
     def _stage_image(narration_doc, image_path: str, *, preserve_alpha: bool = False) -> tuple[str, float]:
@@ -452,7 +463,12 @@ class CinematicSkillFilmBuilder:
         narration_doc.meta = metadata
         return key, width / height
 
-    def __init__(self, *, engine_module=None, script_scenes: bool = True):
+    def __init__(self, *, engine_module=None, script_scenes: bool = True, image_fit: str = "print"):
+        if image_fit not in self.IMAGE_FITS:
+            raise ValueError("image_fit must be 'print' or 'cover'")
+        # "print": a pinned, bordered photo on the board (original look).
+        # "cover": still images fill the whole frame, no border, pin or label bar.
+        self._image_fit = image_fit
         # Dependency injection keeps tests and the core Voxora install independent
         # of the optional NumPy/Skia runtime.
         self._engine_module = engine_module
@@ -460,6 +476,54 @@ class CinematicSkillFilmBuilder:
         # (years, quantities, comparisons, steps, named terms) render as a
         # script-specific infographic instead of a generic abstract motif.
         self._script_scenes = bool(script_scenes)
+
+    def _cover_width_scale(self, shot, aspect):
+        """Width multiplier (vs the 2500-unit base print) so a still covers the camera view.
+
+        Accounts for the lowest authored camera zoom, camera pan and roll, and any
+        element width track, so no board edge shows during the Director's motion.
+        Returns None when this image should keep the framed print treatment.
+        """
+        if self._image_fit != "cover" or shot.kind != "image":
+            return None
+        if not (self.COVER_MIN_ASPECT <= aspect <= self.COVER_MAX_ASPECT):
+            return None
+        # Track widths and pans are normalised to the 3200x1800 layout canvas, but
+        # the renderer's camera sees 3840x2160 world units at zoom 1.0.
+        base_w, world_w, world_h = 2500.0, 3200.0, 1800.0
+        view_w0, view_h0 = 3840.0, 2160.0
+        min_zoom, max_pan_x, max_pan_y, max_roll = 1.0, 0.0, 0.0, 0.0
+        min_width = base_w
+        motion = getattr(shot, "scene_motion", None)
+        if motion is None:
+            min_zoom = min(min_zoom, self.CAMERA_PRESETS.get(shot.camera_preset, (1.0,))[0])
+        for track in (motion.tracks if motion else ()):
+            values = [float(k.value) for k in track.keyframes]
+            if not values:
+                continue
+            if track.target_type == "camera":
+                if track.property_name == "zoom":
+                    min_zoom = min(min_zoom, min(values))
+                elif track.property_name == "pan_x":
+                    max_pan_x = max(max_pan_x, max(abs(v) for v in values))
+                elif track.property_name == "pan_y":
+                    max_pan_y = max(max_pan_y, max(abs(v) for v in values))
+                elif track.property_name == "rotation_degrees":
+                    max_roll = max(max_roll, max(abs(v) for v in values))
+            elif track.target_id == "visual":
+                if track.property_name == "width":
+                    min_width = min(min_width, world_w * min(values))
+                elif track.property_name == "rotation_degrees":
+                    max_roll = max(max_roll, max(abs(v) for v in values))
+        min_zoom = max(min_zoom, 0.5)
+        view_w, view_h = view_w0 / min_zoom, view_h0 / min_zoom
+        theta = math.radians(min(max_roll, 20.0))
+        need_w = view_w * math.cos(theta) + view_h * math.sin(theta) + 2.0 * max_pan_x * view_w
+        need_h = view_w * math.sin(theta) + view_h * math.cos(theta) + 2.0 * max_pan_y * view_h
+        need_width = max(need_w, need_h * aspect) * 1.04   # small margin for shake/blur
+        need_width = min(need_width, self.COVER_MAX_WIDTH)
+        # The track-driven width is min_width at its smallest, so scale from that.
+        return max(1.0, need_width / max(min_width, 1.0))
 
     def _engine(self):
         if self._engine_module is not None:
@@ -790,13 +854,24 @@ class CinematicSkillFilmBuilder:
                         ))
                 elif shot.image_path:
                     key, aspect = self._stage_image(narration_doc, shot.image_path)
-                    print_item = engine.Print(
-                        key, x=x, y=y, w=2500,
-                        t_in=line.start_seconds, t_out=span_end,
-                        paper=(shot.kind == "evidence"),
-                        pin=(shot.kind == "image"),
-                        label=shot.title or None, aspect=aspect,
-                    )
+                    cover_scale = self._cover_width_scale(shot, aspect)
+                    if cover_scale is not None:
+                        # Full-frame still: no paper border, pin or red label bar
+                        # (the bar would sit below the frame and be cut off).
+                        print_item = engine.Print(
+                            key, x=x, y=y, w=2500.0 * cover_scale,
+                            t_in=line.start_seconds, t_out=span_end,
+                            paper=False, pin=False, border=0.0,
+                            label=None, aspect=aspect,
+                        )
+                    else:
+                        print_item = engine.Print(
+                            key, x=x, y=y, w=2500,
+                            t_in=line.start_seconds, t_out=span_end,
+                            paper=(shot.kind == "evidence"),
+                            pin=(shot.kind == "image"),
+                            label=shot.title or None, aspect=aspect,
+                        )
                     element_tracks = tuple(
                         track for track in (shot.scene_motion.tracks if shot.scene_motion else ())
                         if track.target_type == "element"
@@ -824,6 +899,7 @@ class CinematicSkillFilmBuilder:
                         film_visual = _AnimatedFilmPrint(
                             print_item, shot.scene_motion,
                             start_seconds=line.start_seconds, fps=fps,
+                            width_scale=cover_scale or 1.0,
                         )
                     else:
                         film_visual = print_item
