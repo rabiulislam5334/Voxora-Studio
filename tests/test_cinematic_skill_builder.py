@@ -914,8 +914,27 @@ def test_cover_image_fit_accounts_for_camera_pan_and_roll(tmp_path):
     assert film.items[0].kwargs["w"] > 3840.0
 
 
-def test_cover_image_fit_respects_cover_width_limit(tmp_path):
-    shot = _image_shot(tmp_path, (1280, 720), camera_preset="map_wide")
+def test_cover_image_fit_is_bounded_for_scene_spacing(tmp_path):
+    shot_id = "shot-cover-width-cap"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id, 60,
+        (
+            MotionTrack("zoom", "camera", "camera", "zoom", (
+                MotionKeyframe(0, 0.5), MotionKeyframe(59, 0.5),
+            )),
+            MotionTrack("pan", "camera", "camera", "pan_x", (
+                MotionKeyframe(0, -0.2), MotionKeyframe(59, 0.2),
+            )),
+            MotionTrack("roll", "camera", "camera", "rotation_degrees", (
+                MotionKeyframe(0, -20.0), MotionKeyframe(59, 20.0),
+            )),
+        ),
+        extra={"director_shot_id": shot_id},
+    )
+    shot = _image_shot(
+        tmp_path, (1280, 720), director_shot_id=shot_id, scene_motion=motion,
+    )
     builder = CinematicSkillFilmBuilder(engine_module=fake_engine(), image_fit="cover")
-    assert builder._cover_width_scale(shot, 16 / 9) is not None
-    assert builder.COVER_MAX_WIDTH == 5600.0
+    scale = builder._cover_width_scale(shot, 16 / 9)
+    assert 2500.0 * scale == pytest.approx(builder.COVER_MAX_WIDTH)
