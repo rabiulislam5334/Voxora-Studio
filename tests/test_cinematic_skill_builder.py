@@ -779,3 +779,162 @@ def test_director_camera_rotation_track_reaches_film_camera_keys(tmp_path):
     ]
     assert rotations == pytest.approx([0.0, 0.8, -0.4])
 
+
+# --- full-frame ("cover") still images ---------------------------------------
+
+def _image_shot(tmp_path, size, **kwargs):
+    source = tmp_path / "still.png"
+    Image.new("RGB", size, (30, 90, 150)).save(source)
+    return CinematicSkillShot(
+        1, kind="image", title="Moon", image_path=str(source), **kwargs,
+    )
+
+
+def test_default_image_fit_keeps_pinned_bordered_print(tmp_path):
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        make_doc(tmp_path), [_image_shot(tmp_path, (1280, 720))],
+    )
+    kwargs = film.items[0].kwargs
+    assert kwargs["w"] == 2500
+    assert kwargs["pin"] is True
+    assert "border" not in kwargs
+    assert kwargs["label"] == "Moon"
+
+
+def test_cover_image_fit_fills_the_frame_without_border_pin_or_label(tmp_path):
+    film = CinematicSkillFilmBuilder(
+        engine_module=fake_engine(), image_fit="cover",
+    ).build(make_doc(tmp_path), [_image_shot(tmp_path, (1280, 720))])
+    kwargs = film.items[0].kwargs
+    assert kwargs["border"] == 0.0
+    assert kwargs["pin"] is False
+    assert kwargs["paper"] is False
+    assert kwargs["label"] is None
+    assert kwargs["w"] >= 3840.0
+    assert kwargs["w"] / kwargs["aspect"] >= 2160.0
+
+
+def test_cover_image_fit_covers_the_lowest_authored_camera_zoom(tmp_path):
+    shot_id = "shot-cover-zoom"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id, 60,
+        (MotionTrack(
+            "camera-zoom", "camera", "camera", "zoom",
+            (MotionKeyframe(0, 1.0), MotionKeyframe(59, 0.86)),
+        ),),
+        extra={"director_shot_id": shot_id},
+    )
+    film = CinematicSkillFilmBuilder(
+        engine_module=fake_engine(), image_fit="cover",
+    ).build(
+        make_doc(tmp_path),
+        [_image_shot(tmp_path, (1280, 720), director_shot_id=shot_id, scene_motion=motion)],
+    )
+    width = film.items[0].kwargs["w"]
+    assert width >= 3840.0 / 0.86
+    assert width <= CinematicSkillFilmBuilder.COVER_MAX_WIDTH
+
+
+def test_cover_image_fit_keeps_print_for_portrait_and_non_image_shots(tmp_path):
+    builder = CinematicSkillFilmBuilder(engine_module=fake_engine(), image_fit="cover")
+    portrait = builder.build(make_doc(tmp_path), [_image_shot(tmp_path, (400, 800))])
+    assert portrait.items[0].kwargs["w"] == 2500
+    assert portrait.items[0].kwargs["pin"] is True
+
+    source = tmp_path / "evidence.png"
+    Image.new("RGB", (1280, 720), (30, 90, 150)).save(source)
+    evidence = builder.build(
+        make_doc(tmp_path),
+        [CinematicSkillShot(1, kind="evidence", title="FILE", image_path=str(source))],
+    )
+    assert evidence.items[0].kwargs["w"] == 2500
+    assert evidence.items[0].kwargs["paper"] is True
+
+
+def test_cover_element_width_tracks_are_scaled_so_the_frame_stays_covered(tmp_path):
+    shot_id = "shot-cover-width"
+    motion = _scene_motion_for_shot(shot_id, (
+        MotionTrack(
+            "visual-width", "element", "visual", "width",
+            (MotionKeyframe(0, 0.78125), MotionKeyframe(30, 0.625)),
+        ),
+    ))
+    film = CinematicSkillFilmBuilder(
+        engine_module=_motion_engine(), image_fit="cover",
+    ).build(
+        make_doc(tmp_path),
+        [_image_shot(tmp_path, (1280, 720), director_shot_id=shot_id, scene_motion=motion)],
+    )
+    animated = film.items[0]
+    assert animated.width_scale > 1.0
+    canvas = _MotionCanvas()
+    animated.draw(canvas, None, 1.0)
+    drawn_width = animated.item.drawn[-1][3]
+    assert drawn_width >= 3840.0
+
+
+def test_invalid_image_fit_is_rejected():
+    with pytest.raises(ValueError):
+        CinematicSkillFilmBuilder(engine_module=fake_engine(), image_fit="stretch")
+
+
+def test_cover_image_fit_accounts_for_wide_camera_presets(tmp_path):
+    shot = _image_shot(tmp_path, (1280, 720), camera_preset="map_wide")
+    film = CinematicSkillFilmBuilder(
+        engine_module=fake_engine(), image_fit="cover",
+    ).build(make_doc(tmp_path), [shot])
+    assert film.items[0].kwargs["w"] >= 3840.0 / 0.86
+
+
+def test_cover_image_fit_accounts_for_camera_pan_and_roll(tmp_path):
+    shot_id = "shot-cover-pan-roll"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id, 60,
+        (
+            MotionTrack("zoom", "camera", "camera", "zoom", (
+                MotionKeyframe(0, 1.0), MotionKeyframe(59, 1.0),
+            )),
+            MotionTrack("pan", "camera", "camera", "pan_x", (
+                MotionKeyframe(0, -0.03), MotionKeyframe(59, 0.03),
+            )),
+            MotionTrack("roll", "camera", "camera", "rotation_degrees", (
+                MotionKeyframe(0, -8.0), MotionKeyframe(59, 8.0),
+            )),
+        ),
+        extra={"director_shot_id": shot_id},
+    )
+    film = CinematicSkillFilmBuilder(
+        engine_module=fake_engine(), image_fit="cover",
+    ).build(
+        make_doc(tmp_path),
+        [_image_shot(tmp_path, (1280, 720), director_shot_id=shot_id, scene_motion=motion)],
+    )
+    assert film.items[0].kwargs["w"] > 3840.0
+
+
+def test_cover_image_fit_is_bounded_for_scene_spacing(tmp_path):
+    shot_id = "shot-cover-width-cap"
+    scene_id = "director-" + hashlib.sha256(shot_id.encode("utf-8")).hexdigest()[:16]
+    motion = SceneMotion(
+        scene_id, 60,
+        (
+            MotionTrack("zoom", "camera", "camera", "zoom", (
+                MotionKeyframe(0, 0.5), MotionKeyframe(59, 0.5),
+            )),
+            MotionTrack("pan", "camera", "camera", "pan_x", (
+                MotionKeyframe(0, -0.2), MotionKeyframe(59, 0.2),
+            )),
+            MotionTrack("roll", "camera", "camera", "rotation_degrees", (
+                MotionKeyframe(0, -20.0), MotionKeyframe(59, 20.0),
+            )),
+        ),
+        extra={"director_shot_id": shot_id},
+    )
+    shot = _image_shot(
+        tmp_path, (1280, 720), director_shot_id=shot_id, scene_motion=motion,
+    )
+    builder = CinematicSkillFilmBuilder(engine_module=fake_engine(), image_fit="cover")
+    scale = builder._cover_width_scale(shot, 16 / 9)
+    assert 2500.0 * scale == pytest.approx(builder.COVER_MAX_WIDTH)
