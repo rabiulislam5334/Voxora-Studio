@@ -440,7 +440,7 @@ def test_prefers_distinct_verified_local_visuals_across_director_shots(tmp_path)
     assert len(selected_ids) == len(set(selected_ids))
 
 
-def test_reuses_verified_visual_only_when_no_distinct_alternative_exists(tmp_path):
+def test_does_not_reuse_one_still_across_unmatched_director_shots(tmp_path):
     script, narration_source, profile, plan = _plan()
     assert len(plan.shots) >= 2
     library = VisualAssetLibrary(tmp_path / "library")
@@ -454,6 +454,8 @@ def test_reuses_verified_visual_only_when_no_distinct_alternative_exists(tmp_pat
         asset_library=library, approved=True,
     )
 
-    assert all(item.status == "selected" for item in result.shots)
-    assert all(item.asset_id == only_asset.asset_id for item in result.shots)
-    assert any("Reused a verified local visual" in item.diagnostic for item in result.shots[1:])
+    assert result.shots[0].status == "selected"
+    assert result.shots[0].asset_id == only_asset.asset_id
+    assert all(item.status == "unresolved" for item in result.shots[1:])
+    assert all(item.asset_id is None for item in result.shots[1:])
+    assert all("procedural fallback" in item.diagnostic for item in result.shots[1:])
