@@ -827,64 +827,20 @@ def resolve_director_plan_visuals(
                 continue
 
         if generation_runtime is None or provider_id is None:
-            # If acquisition is unavailable, reuse a verified visual rather than
-            # leave a shot unresolved; only do this after trying distinct matches.
-            reuse_group, _ = _rank_layer_groups(
-                shot, narration_text, catalog, asset_library, profile,
-            )
-            reuse_match, _ = _rank_local_assets(
-                shot, narration_text, catalog, asset_library, profile,
-            )
-            if reuse_group is not None and (
-                reuse_match is None or reuse_group[1] + 5 >= reuse_match[1]
-            ):
-                layers, score, group_id = reuse_group
-                first_layer = layers[0]
-                used_layer_group_ids.add(group_id)
-                used_asset_ids.update(layer.asset_id for layer in layers)
-                used_source_uris.update(
-                    assets_by_id[layer.asset_id].provenance.source_uri
-                    for layer in layers
-                    if layer.asset_id in assets_by_id
-                    and assets_by_id[layer.asset_id].provenance
-                    and assets_by_id[layer.asset_id].provenance.source_uri
-                )
-                resolved.append(ShotVisualResolution(
-                    shot_id=shot.shot_id, scene_id=scene_id, status="selected",
-                    asset_id=first_layer.asset_id, asset_path=first_layer.asset_path,
-                    source="visual-layer-group", match_score=score,
-                    diagnostic=(
-                        f"Reused verified layer group {group_id} because no distinct "
-                        "eligible visual was available for this shot."
-                    ),
-                    visual_layers=layers,
-                ))
-                continue
-            if reuse_match is not None:
-                asset, score = reuse_match
-                used_asset_ids.add(asset.asset_id)
-                if asset.provenance and asset.provenance.source_uri:
-                    used_source_uris.add(asset.provenance.source_uri)
-                resolved.append(ShotVisualResolution(
-                    shot_id=shot.shot_id, scene_id=scene_id, status="selected",
-                    asset_id=asset.asset_id,
-                    asset_path=str(asset_library.resolve_asset_path(asset)),
-                    source=asset.provenance.source if asset.provenance else None,
-                    match_score=score,
-                    diagnostic=(
-                        "Reused a verified local visual because no distinct eligible "
-                        "asset, Commons still or generation provider was available."
-                    ),
-                ))
-                continue
+            # Do not silently recycle an already-used still across unrelated
+            # shots. The caller owns the profile-compatible procedural fallback.
             detail = " ".join(match_diagnostics)
             resolved.append(ShotVisualResolution(
                 shot_id=shot.shot_id,
                 scene_id=scene_id,
                 status="unresolved",
-                diagnostic=("No suitable verified still or complete visual-layer group and no generation provider was selected. "
-                            "Use a profile-compatible procedural fallback or configure a provider. "
-                            + " ".join(group_diagnostics) + " " + detail).strip(),
+                diagnostic=(
+                    "No distinct verified visual is available for this shot and no "
+                    "generation provider was selected. Reusing another shot's still "
+                    "would create misleading visual repetition; use the profile-compatible "
+                    "procedural fallback or configure an explicitly approved provider. "
+                    + " ".join(group_diagnostics) + " " + detail
+                ).strip(),
             ))
             continue
 
