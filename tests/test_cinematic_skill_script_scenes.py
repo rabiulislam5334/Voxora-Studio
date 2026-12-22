@@ -137,7 +137,13 @@ def test_director_intent_gates_which_layouts_a_shot_may_use(tmp_path):
     _d, route = build(
         tmp_path / "explicit-route", [explicit], [CinematicSkillShot(1, kind="map")],
     )
-    assert route.items[0].kwargs["layout"] == "journey"
+    pins = [item for item in route.items if "label" in item.kwargs]
+    segments = [item for item in route.items if "a" in item.kwargs and "b" in item.kwargs]
+    assert [item.kwargs["label"] for item in pins] == [
+        "Voyager 2", "Earth", "Jupiter", "Saturn", "Neptune",
+    ]
+    assert len(segments) == 4
+    assert all(item.kwargs["t_in"] < item.kwargs["t_out"] for item in segments)
 
 
 def test_visual_subject_becomes_the_hub_only_when_spoken_in_the_line(tmp_path):

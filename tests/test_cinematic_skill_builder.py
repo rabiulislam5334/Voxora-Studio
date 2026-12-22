@@ -76,6 +76,8 @@ def fake_engine():
         Print=FakePrint,
         FilmFrame=FakeItem,
         ProceduralScene=FakeItem,
+        MapPin=FakeItem,
+        Route=FakeItem,
         ScenePlate=FakePlate,
     )
 
@@ -966,3 +968,40 @@ def test_cover_image_fit_is_bounded_for_scene_spacing(tmp_path):
     builder = CinematicSkillFilmBuilder(engine_module=fake_engine(), image_fit="cover")
     scale = builder._cover_width_scale(shot, 16 / 9)
     assert 2500.0 * scale == pytest.approx(builder.COVER_MAX_WIDTH)
+
+
+
+def test_map_journey_uses_animated_route_and_pins_not_geographic_coordinates(tmp_path):
+    doc = CinematicSkillNarrationDoc(
+        tmp_path,
+        [CinematicLineCue(
+            1, 0.0, 4.0,
+            "Voyager 2 travelled from Earth to Jupiter, then Saturn, then Neptune.",
+            (
+                CinematicWordCue("Voyager", 0.05, 0.3),
+                CinematicWordCue("Earth", 0.6, 0.9),
+                CinematicWordCue("Jupiter", 1.2, 1.5),
+                CinematicWordCue("Saturn", 2.0, 2.3),
+                CinematicWordCue("Neptune.", 3.0, 3.4),
+            ),
+        )],
+    )
+    engine = fake_engine()
+    # ScriptScene availability enables the content extractor; the journey branch
+    # then renders MapPin/Route primitives instead of a generic ScriptScene.
+    engine.ScriptScene = FakeItem
+    film = CinematicSkillFilmBuilder(engine_module=engine).build(
+        doc,
+        [CinematicSkillShot(1, kind="map", procedural_theme="map")],
+    )
+
+    pins = [item for item in film.items if isinstance(item, FakeItem) and "label" in item.kwargs]
+    routes = [item for item in film.items if isinstance(item, FakeItem) and "a" in item.kwargs]
+    assert [item.kwargs["label"] for item in pins] == [
+        "Voyager 2", "Earth", "Jupiter", "Saturn", "Neptune",
+    ]
+    assert len(routes) == 4
+    assert all(route.kwargs["t_in"] < route.kwargs["t_out"] for route in routes)
+    assert all(route.kwargs["a"] != route.kwargs["b"] for route in routes)
+    # The layout uses diagram-space coordinates, not invented geographic coordinates.
+    assert all(abs(pin.kwargs["y"]) < 1 for pin in pins)

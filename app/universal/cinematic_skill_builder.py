@@ -964,6 +964,44 @@ class CinematicSkillFilmBuilder:
                                 suffix=counter_item.suffix,
                                 caption=counter_item.label,
                             ))
+                        elif content.layout == "journey" and shot.kind == "map":
+                            # This is an explicitly narrated schematic journey, not a
+                            # geographic map. Coordinates are diagram layout positions,
+                            # never guessed latitude/longitude or claims about a real route.
+                            route_items = self._script_scene_items(
+                                narration_doc, line, content,
+                            )
+                            if not hasattr(engine, "MapPin") or not hasattr(engine, "Route"):
+                                raise CinematicSkillFilmBuildError(
+                                    "Cinematic Skill engine lacks MapPin/Route primitives"
+                                )
+                            count = len(route_items)
+                            points = [
+                                (x + (k - (count - 1) / 2) * 520.0, y)
+                                for k in range(count)
+                            ]
+                            for k, (item_data, point) in enumerate(zip(route_items, points)):
+                                if k:
+                                    previous = route_items[k - 1]
+                                    route_start = previous["reveal"]
+                                    route_end = item_data["reveal"]
+                                    route_duration = max(0.25, min(0.9, route_end - route_start))
+                                    film.add(engine.Route(
+                                        a=points[k - 1],
+                                        b=point,
+                                        t_in=route_start,
+                                        dur=route_duration,
+                                        t_out=span_end,
+                                    ))
+                                film.add(engine.MapPin(
+                                    x=point[0],
+                                    y=point[1],
+                                    label=item_data["label"],
+                                    t_in=item_data["reveal"],
+                                    t_out=span_end,
+                                    size=0.78,
+                                    label_size=54,
+                                ))
                         else:
                             film.add(engine.ScriptScene(
                                 layout=content.layout,
