@@ -1014,6 +1014,34 @@ class CinematicSkillFilmBuilder:
                                 y=y,
                                 accent=accent,
                             ))
+                    elif shot.kind == "evidence":
+                        # A missing source must not turn an evidence-intent shot
+                        # into a decorative abstract motif. Show the narrated claim
+                        # as a review card, without presenting it as verified proof.
+                        if not hasattr(engine, "Card"):
+                            raise CinematicSkillFilmBuildError(
+                                "Cinematic Skill engine lacks the Card primitive required for evidence fallback"
+                            )
+                        body = shot.body or (line.caption or line.spoken_text,)
+                        wrapped = tuple(
+                            part for paragraph in body
+                            for part in self._wrap_lines(paragraph)
+                        )
+                        if len(wrapped) > 5:
+                            raise CinematicSkillFilmBuildError(
+                                f"evidence claim for line {line.line_id} exceeds five body lines; "
+                                "split it into shorter narration-backed shots"
+                            )
+                        film.add(engine.Card(
+                            x=x, y=y, w=2920, h=1580,
+                            t_in=span_start,
+                            t_out=span_end,
+                            title="CLAIM UNDER REVIEW",
+                            lines=wrapped,
+                            accent=(196, 151, 70),
+                            title_size=170,
+                            body_size=132,
+                        ))
                     else:
                         previous_motif = motif
                         film.add(engine.ProceduralScene(
