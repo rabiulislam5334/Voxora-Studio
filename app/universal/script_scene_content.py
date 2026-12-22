@@ -568,6 +568,18 @@ def extract_scene_content(
         return ScriptSceneContent(TERMS, cap(TERMS, found), text) if len(found) >= 2 else None
 
     def journey() -> Optional[ScriptSceneContent]:
+        # A list of proper nouns is not evidence of a geographic journey.
+        # Only draw a route chain when the narration itself contains an explicit
+        # travel/route relation; otherwise leave the map shot to its map motif
+        # or verified geographic visual instead of implying an invented route.
+        route_signal = re.search(
+            r"\b(?:travel(?:led|ed|ing)?|journey(?:ed|ing)?|flew|sailed|"
+            r"moved|crossed|passed|reached|departed|arrived|went|"
+            r"from\s+\w+\s+to|between\s+\w+\s+and)\b",
+            text.casefold(),
+        )
+        if route_signal is None:
+            return None
         found = _find_terms(tokens, None)
         return ScriptSceneContent(JOURNEY, cap(JOURNEY, found), text) if len(found) >= 2 else None
 
