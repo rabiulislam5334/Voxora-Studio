@@ -573,9 +573,9 @@ def extract_scene_content(
         # travel/route relation; otherwise leave the map shot to its map motif
         # or verified geographic visual instead of implying an invented route.
         route_signal = re.search(
-            r"\\b(?:travel(?:led|ed|ing)?|journey(?:ed|ing)?|flew|sailed|"
+            r"\b(?:travel(?:led|ed|ing)?|journey(?:ed|ing)?|flew|sailed|"
             r"moved|crossed|passed|reached|departed|arrived|went|"
-            r"from\\s+\\w+\\s+to|between\\s+\\w+\\s+and)\\b",
+            r"from\s+\w+\s+to|between\s+\w+\s+and)\b",
             text.casefold(),
         )
         if route_signal is None:
