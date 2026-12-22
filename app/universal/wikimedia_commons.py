@@ -278,7 +278,7 @@ class WikimediaCommonsAcquirer:
             "action": "query",
             "format": "json",
             "generator": "search",
-            "gsrsearch": query.strip(),
+            "gsrsearch": f"{query.strip()} filetype:video",
             "gsrnamespace": "6",
             "gsrlimit": str(limit),
             "prop": "imageinfo",
