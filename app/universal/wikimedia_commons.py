@@ -171,7 +171,7 @@ class WikimediaCommonsAcquirer:
             "generator": "search",
             # Commons file search is otherwise mixed-media; constrain the result
             # window to videos before applying the existing MIME/licence checks.
-            "gsrsearch": f"{query.strip()} filetype:video",
+            "gsrsearch": query.strip(),
             "gsrnamespace": "6",
             "gsrlimit": str(limit),
             "prop": "imageinfo",
