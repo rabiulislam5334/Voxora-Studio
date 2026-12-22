@@ -202,7 +202,7 @@ def test_director_subject_that_is_not_capitalised_still_becomes_the_hub_when_spo
 
 def test_map_intent_requires_an_explicit_travel_relation_before_drawing_a_journey_chain():
     # A bare list of places does not establish direction or a real route.
-    assert extract("Mars, Earth, Venus.", "map") is None
+    assert extract("Mars, Earth, Venus.", intent="map") is None
     layout, _t, labels = shape("Voyager 2 travelled from Earth to Jupiter, then Saturn, then Neptune.", "map")
     assert layout == JOURNEY and labels == ["Voyager 2", "Earth", "Jupiter", "Saturn", "Neptune"]
 
@@ -212,7 +212,7 @@ def test_map_intent_requires_an_explicit_travel_relation_before_drawing_a_journe
     "Neptune, Triton, and the Sun appear in the diagram.",
 ])
 def test_map_intent_does_not_turn_unrelated_name_mentions_into_routes(text):
-    assert extract(text, "map") is None
+    assert extract(text, intent="map") is None
 
 
 def test_sentence_initial_common_words_are_not_mistaken_for_names():
