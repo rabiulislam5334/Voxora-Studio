@@ -130,6 +130,34 @@ def test_satellite_subject_selects_satellite_without_changing_voyager_routing():
     assert voyager == "spacecraft"
 
 
+def test_single_integer_stat_uses_cinematic_skill_counter_with_spoken_reveal(tmp_path):
+    doc = CinematicSkillNarrationDoc(
+        tmp_path,
+        [CinematicLineCue(
+            1, 0.0, 2.0, "The signal reached 40 percent.",
+            (
+                CinematicWordCue("The", 0.05, 0.15),
+                CinematicWordCue("signal", 0.2, 0.5),
+                CinematicWordCue("reached", 0.55, 0.8),
+                CinematicWordCue("40", 0.85, 1.05),
+                CinematicWordCue("percent.", 1.1, 1.5),
+            ),
+        )],
+    )
+    engine = fake_engine()
+    engine.ScriptScene = FakeItem
+    film = CinematicSkillFilmBuilder(engine_module=engine).build(
+        doc,
+        [CinematicSkillShot(1, kind="motion", procedural_theme="illustrative")],
+    )
+
+    counter = next(item for item in film.items if isinstance(item, FakeItem))
+    assert counter.kwargs["value"] == 40
+    assert counter.kwargs["suffix"] == "%"
+    assert counter.kwargs["t_in"] == pytest.approx(0.85)
+    assert counter.kwargs["caption"]
+
+
 def test_explicit_counter_shot_requires_and_uses_integer_value(tmp_path):
     doc = make_doc(tmp_path)
     film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(

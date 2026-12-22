@@ -934,20 +934,48 @@ class CinematicSkillFilmBuilder:
                             line_text, intent=theme, subject=shot.visual_subject,
                         )
                     if content is not None:
-                        # The line has its own years/numbers/terms: draw those, not a
-                        # generic motif. Same backdrop, camera and timing as the fallback.
+                        # A single explicitly countable statistic gets the Skill's
+                        # dedicated rolling Counter primitive. Keep years, decimals,
+                        # scaled quantities and multi-value stats in ScriptScene so
+                        # their exact formatting/meaning is preserved.
                         previous_motif = content.layout
-                        film.add(engine.ScriptScene(
-                            layout=content.layout,
-                            items=self._script_scene_items(narration_doc, line, content),
-                            subject="",
-                            t_in=span_start,
-                            t_out=span_end,
-                            seed=index + 1,
-                            x=x,
-                            y=y,
-                            accent=accent,
-                        ))
+                        counter_item = content.items[0] if len(content.items) == 1 else None
+                        use_counter = (
+                            content.layout == "stats"
+                            and counter_item is not None
+                            and counter_item.animate
+                            and counter_item.number is not None
+                            and float(counter_item.number).is_integer()
+                            and not counter_item.unit
+                        )
+                        if use_counter:
+                            item_data = self._script_scene_items(
+                                narration_doc, line, content,
+                            )[0]
+                            film.add(engine.Counter(
+                                x=x,
+                                y=y,
+                                size=260,
+                                value=int(counter_item.number),
+                                t_in=item_data["reveal"],
+                                t_out=span_end,
+                                dur=min(1.3, max(0.35, line.end_seconds - item_data["reveal"])),
+                                prefix=counter_item.prefix,
+                                suffix=counter_item.suffix,
+                                caption=counter_item.label,
+                            ))
+                        else:
+                            film.add(engine.ScriptScene(
+                                layout=content.layout,
+                                items=self._script_scene_items(narration_doc, line, content),
+                                subject="",
+                                t_in=span_start,
+                                t_out=span_end,
+                                seed=index + 1,
+                                x=x,
+                                y=y,
+                                accent=accent,
+                            ))
                     else:
                         previous_motif = motif
                         film.add(engine.ProceduralScene(
