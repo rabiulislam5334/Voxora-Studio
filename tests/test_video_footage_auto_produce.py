@@ -272,11 +272,17 @@ def test_commons_video_search_filters_rights_and_media_type(monkeypatch):
         "3": page("File:Still.jpg", "https://upload.wikimedia.org/a/still.jpg", "image/jpeg", "Public domain"),
         "4": page("File:Voyager.ogv", "https://upload.wikimedia.org/a/voyager.ogv", "video/ogg", "Public domain"),
     }}}).encode("utf-8")
-    monkeypatch.setattr(wikimedia_commons, "_read_url", lambda *args, **kwargs: payload)
+    requested_urls = []
+    def fake_read_url(url, *, timeout, max_bytes):
+        requested_urls.append(url)
+        return payload
+    monkeypatch.setattr(wikimedia_commons, "_read_url", fake_read_url)
     acquirer = WikimediaCommonsAcquirer()
     with pytest.raises(WikimediaCommonsError, match="consent"):
         acquirer.search_videos("Voyager 1")
     results = acquirer.search_videos("Voyager 1", allow_network=True)
+    from urllib.parse import parse_qs, urlsplit
+    assert parse_qs(urlsplit(requested_urls[0]).query)["gsrsearch"] == ["Voyager 1 filetype:video"]
     assert len(results) == 2
     assert results[0].title == "File:Voyager.webm"
     assert results[0].media_type == "video/webm" and results[0].extension == ".webm"
