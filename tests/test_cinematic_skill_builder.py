@@ -317,6 +317,23 @@ def test_evidence_shot_uses_native_print_and_film_frame_overlay(tmp_path):
     assert frame_item.kwargs["t_out"] == 2.0
 
 
+def test_evidence_without_verified_asset_uses_claim_review_card_not_generic_procedural_scene(tmp_path):
+    doc = make_doc(tmp_path)
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc,
+        [CinematicSkillShot(1, kind="evidence", title="Historical claim")],
+    )
+
+    claim_card = film.items[0]
+    assert isinstance(claim_card, FakeItem)
+    assert claim_card.kwargs["title"] == "CLAIM UNDER REVIEW"
+    assert claim_card.kwargs["lines"] == ("The Voyager crossed the heliopause.",)
+    assert claim_card.kwargs["t_in"] == 0.0
+    assert claim_card.kwargs["t_out"] == 2.0
+    # The following narration line remains independently rendered.
+    assert film.items[1].kwargs["theme"] == "illustrative"
+
+
 def test_map_shot_uses_unpinned_map_sheet_with_wide_camera(tmp_path):
     source = tmp_path / "verified-map.png"
     Image.new("RGB", (900, 600), (35, 85, 110)).save(source)
