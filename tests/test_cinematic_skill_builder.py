@@ -987,6 +987,9 @@ def test_map_journey_uses_animated_route_and_pins_not_geographic_coordinates(tmp
         )],
     )
     engine = fake_engine()
+    # ScriptScene availability enables the content extractor; the journey branch
+    # then renders MapPin/Route primitives instead of a generic ScriptScene.
+    engine.ScriptScene = FakeItem
     film = CinematicSkillFilmBuilder(engine_module=engine).build(
         doc,
         [CinematicSkillShot(1, kind="map", procedural_theme="map")],
