@@ -124,13 +124,19 @@ def test_item_payload_carries_values_for_proportional_bars_and_count_up(tmp_path
 
 def test_director_intent_gates_which_layouts_a_shot_may_use(tmp_path):
     text = "Neptune and Triton orbit the Sun."
-    for name in ("atmospheric", "diagram", "route"):
+    for name in ("atmospheric", "diagram", "route", "explicit-route"):
         (tmp_path / name).mkdir()
     _d, atmospheric = build(tmp_path / "atmospheric", [text])
     assert kinds(atmospheric) == ["FakeItem"]  # default illustrative intent: no concept diagram
     _d, diagram = build(tmp_path / "diagram", [text], [CinematicSkillShot(1, kind="diagram")])
     assert diagram.items[0].kwargs["layout"] == "terms"
     _d, route = build(tmp_path / "route", [text], [CinematicSkillShot(1, kind="map")])
+    assert kinds(route) == ["FakeItem"]  # names alone do not prove a geographic route
+
+    explicit = "Voyager 2 travelled from Earth to Jupiter, then Saturn, then Neptune."
+    _d, route = build(
+        tmp_path / "explicit-route", [explicit], [CinematicSkillShot(1, kind="map")],
+    )
     assert route.items[0].kwargs["layout"] == "journey"
 
 
