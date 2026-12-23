@@ -571,12 +571,12 @@ class CinematicSkillFilmBuilder:
         # unavailable, fallback reveals must still follow the order spoken in
         # the narration rather than the layout's display order.
         spoken_words = [
-            re.sub(r"[^\\w]", "", raw, flags=re.UNICODE).casefold()
+            re.sub(r"\W", "", raw, flags=re.UNICODE).casefold()
             for raw in (getattr(line, "spoken_text", "") or getattr(line, "caption", "") or "").split()
         ]
         spoken_positions = []
         for index, item in enumerate(content.items):
-            token = re.sub(r"[^\\w]", "", item.token, flags=re.UNICODE).casefold()
+            token = re.sub(r"\W", "", item.token, flags=re.UNICODE).casefold()
             matches = [pos for pos, word in enumerate(spoken_words) if word == token]
             position = matches[item.nth] if item.nth < len(matches) else len(spoken_words) + index
             spoken_positions.append((position, index))
