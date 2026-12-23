@@ -1062,8 +1062,11 @@ def test_diagram_with_one_incidental_integer_does_not_use_rolling_counter(tmp_pa
         tmp_path,
         [CinematicLineCue(1, 0.0, 2.0, "The signal reached 40 percent.")],
     )
-    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+    engine = fake_engine()
+    engine.ScriptScene = FakeItem
+    film = CinematicSkillFilmBuilder(engine_module=engine).build(
         doc, [CinematicSkillShot(1, kind="diagram")],
     )
-    assert film.items[0].kwargs["theme"] == "diagram"
-    assert all(item.kwargs.get("value") != 40 for item in film.items)
+    assert film.items[0].kwargs["layout"] == "stats"
+    assert film.items[0].kwargs["items"][0]["text"] == "40%"
+    assert film.items[0].kwargs["items"][0]["animate"] is False
