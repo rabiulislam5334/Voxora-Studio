@@ -941,7 +941,8 @@ class CinematicSkillFilmBuilder:
                         previous_motif = content.layout
                         counter_item = content.items[0] if len(content.items) == 1 else None
                         use_counter = (
-                            content.layout == "stats"
+                            shot.kind not in {"diagram", "timeline"}
+                            and content.layout == "stats"
                             and counter_item is not None
                             and counter_item.animate
                             and counter_item.number is not None
