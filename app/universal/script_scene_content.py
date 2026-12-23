@@ -583,10 +583,23 @@ def extract_scene_content(
         found = _find_terms(tokens, None)
         return ScriptSceneContent(JOURNEY, cap(JOURNEY, found), text) if len(found) >= 2 else None
 
+    def diagram() -> Optional[ScriptSceneContent]:
+        # A diagram should explain relationships or a sequence, not turn one
+        # incidental number into a rolling statistic. Prefer comparable data,
+        # then explicit steps, then named concepts; allow multiple unrelated
+        # quantities as a data layout only when the narration supplies them.
+        for build in (compare, steps, terms):
+            content = build()
+            if content is not None:
+                return content
+        return stats() if len(plain) >= 2 else None
+
     order = {
-        "timeline": (timeline, steps, stats),
+        # A timeline requires at least two narrated dates. A lone year or
+        # unrelated quantity is not silently substituted for chronology.
+        "timeline": (timeline,),
         "map": (journey, timeline, stats),
-        "diagram": (compare, steps, stats, terms, timeline),
+        "diagram": (diagram,),
         "evidence": (compare, stats, timeline, terms),
     }.get(intent, (timeline, compare, steps, stats))
     for build in order:
