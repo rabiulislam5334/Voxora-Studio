@@ -592,7 +592,9 @@ def extract_scene_content(
             content = build()
             if content is not None:
                 return content
-        return stats() if len(plain) >= 2 else None
+        # A single narrated statistic remains valid static ScriptScene data;
+        # the Film builder blocks rolling Counter animation for diagram shots.
+        return stats()
 
     order = {
         # A timeline requires at least two narrated dates. A lone year or
