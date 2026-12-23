@@ -565,6 +565,26 @@ class CinematicSkillFilmBuilder:
         count = len(content.items)
         duration = line.end_seconds - line.start_seconds
         step = max(0.3, (duration - 0.9) / max(1, count))
+
+        # ScriptScene layouts may reorder items for visual clarity (for example,
+        # timeline years are sorted chronologically). If measured word cues are
+        # unavailable, fallback reveals must still follow the order spoken in
+        # the narration rather than the layout's display order.
+        spoken_words = [
+            re.sub(r"\W", "", raw, flags=re.UNICODE).casefold()
+            for raw in (getattr(line, "spoken_text", "") or getattr(line, "caption", "") or "").split()
+        ]
+        spoken_positions = []
+        for index, item in enumerate(content.items):
+            token = re.sub(r"\W", "", item.token, flags=re.UNICODE).casefold()
+            matches = [pos for pos, word in enumerate(spoken_words) if word == token]
+            position = matches[item.nth] if item.nth < len(matches) else len(spoken_words) + index
+            spoken_positions.append((position, index))
+        fallback_order = {
+            item_index: rank
+            for rank, (_position, item_index) in enumerate(sorted(spoken_positions))
+        }
+
         out: list[dict] = []
         for k, item in enumerate(content.items):
             reveal = None
@@ -573,7 +593,9 @@ class CinematicSkillFilmBuilder:
             except CinematicSkillTimingError:  # no alignment/token for this item: use the schedule
                 reveal = None
             if reveal is None or not (line.start_seconds <= reveal < line.end_seconds):
-                reveal = line.start_seconds + min(0.3 + k * step, max(0.0, duration - 0.35))
+                reveal = line.start_seconds + min(
+                    0.3 + fallback_order[k] * step, max(0.0, duration - 0.35),
+                )
             out.append({
                 "label": item.label, "text": item.text, "number": item.number,
                 "prefix": item.prefix, "suffix": item.suffix, "decimals": item.decimals,

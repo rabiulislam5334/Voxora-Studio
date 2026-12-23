@@ -1070,3 +1070,25 @@ def test_diagram_with_one_incidental_integer_does_not_use_rolling_counter(tmp_pa
     assert film.items[0].kwargs["layout"] == "stats"
     assert film.items[0].kwargs["items"][0]["text"] == "40%"
     assert film.items[0].kwargs["items"][0]["animate"] is False
+
+
+def test_timeline_fallback_reveals_follow_spoken_order_not_chronological_display_order(tmp_path):
+    line_text = "In 1989 Voyager 2 flew past, and in 1846 Neptune was found."
+    doc = CinematicSkillNarrationDoc(
+        tmp_path,
+        [CinematicLineCue(1, 0.0, 4.0, line_text)],
+    )
+    engine = fake_engine()
+    engine.ScriptScene = FakeItem
+
+    film = CinematicSkillFilmBuilder(engine_module=engine).build(
+        doc, [CinematicSkillShot(1, kind="timeline")],
+    )
+
+    scene = film.items[0]
+    assert scene.kwargs["layout"] == "timeline"
+    items = scene.kwargs["items"]
+    # Display order remains chronological, while 1989 is revealed first because
+    # it is the first date spoken in the supplied narration.
+    assert [item["text"] for item in items] == ["1846", "1989"]
+    assert items[1]["reveal"] < items[0]["reveal"]
