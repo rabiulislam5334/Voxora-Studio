@@ -195,3 +195,24 @@ def test_director_does_not_propagate_when_script_has_multiple_named_subjects():
     assert plan.shots[0].visual_subject is None
     assert plan.shots[1].visual_subject == "Voyager 1"
     assert plan.shots[2].visual_subject == "James Webb"
+
+
+@pytest.mark.parametrize("narration", [
+    "Neptune and Triton are connected by gravity.",
+    "The solar system consists of planets and a central star.",
+    "The signal causes a change in the receiver.",
+    "The two forces interact with each other.",
+    "The process depends on energy and pressure.",
+    "The two measurements are compared versus the baseline.",
+])
+def test_director_routes_explicit_relationship_language_to_diagram(narration):
+    source = segment_narration(narration, source_id="diagram-relationship")
+    shot = ProductionDirector().create_plan(source, profile()).shots[0]
+
+    assert shot.intent is DirectorIntent.DIAGRAM
+    assert shot.shot_type == "diagram"
+    assert "highlight relationship" in shot.action_cues
+    assert any(
+        rationale.startswith("matched keyword: ")
+        for rationale in shot.rationale
+    )
