@@ -277,8 +277,10 @@ def test_diagram_prefers_named_concepts_over_an_incidental_single_statistic():
     assert [item.label for item in content.items] == ["Neptune", "Triton", "Sun"]
 
 
-def test_diagram_without_relationships_or_multiple_values_does_not_become_a_counter():
-    assert extract("The signal reached 40 percent.", intent="diagram") is None
+def test_diagram_without_relationships_keeps_a_single_value_as_static_data():
+    content = extract("The signal reached 40 percent.", intent="diagram")
+    assert content.layout == STATS
+    assert content.items[0].text == "40%"
 
 
 def test_timeline_requires_multiple_narrated_dates_instead_of_showing_a_lone_stat():
