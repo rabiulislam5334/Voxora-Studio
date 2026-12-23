@@ -1022,3 +1022,48 @@ def test_map_journey_uses_animated_route_and_pins_not_geographic_coordinates(tmp
     assert all(route.kwargs["a"] != route.kwargs["b"] for route in routes)
     # The layout uses diagram-space coordinates, not invented geographic coordinates.
     assert all(abs(pin.kwargs["y"]) < 1 for pin in pins)
+
+
+
+def test_diagram_intent_routes_narrated_named_terms_to_script_scene(tmp_path):
+    doc = CinematicSkillNarrationDoc(
+        tmp_path,
+        [CinematicLineCue(1, 0.0, 2.0, "Neptune and Triton orbit the Sun at 40 degrees.")],
+    )
+    engine = fake_engine()
+    engine.ScriptScene = FakeItem
+    film = CinematicSkillFilmBuilder(engine_module=engine).build(
+        doc, [CinematicSkillShot(1, kind="diagram")],
+    )
+    assert film.items[0].kwargs["layout"] == "terms"
+    assert [item["label"] for item in film.items[0].kwargs["items"]] == [
+        "Neptune", "Triton", "Sun",
+    ]
+
+
+def test_timeline_intent_routes_multiple_spoken_years_to_timeline_scene(tmp_path):
+    doc = CinematicSkillNarrationDoc(
+        tmp_path,
+        [CinematicLineCue(
+            1, 0.0, 2.0, "In 1977 Voyager launched, and in 2012 it entered interstellar space.",
+        )],
+    )
+    engine = fake_engine()
+    engine.ScriptScene = FakeItem
+    film = CinematicSkillFilmBuilder(engine_module=engine).build(
+        doc, [CinematicSkillShot(1, kind="timeline")],
+    )
+    assert film.items[0].kwargs["layout"] == "timeline"
+    assert [item["text"] for item in film.items[0].kwargs["items"]] == ["1977", "2012"]
+
+
+def test_diagram_with_one_incidental_integer_does_not_use_rolling_counter(tmp_path):
+    doc = CinematicSkillNarrationDoc(
+        tmp_path,
+        [CinematicLineCue(1, 0.0, 2.0, "The signal reached 40 percent.")],
+    )
+    film = CinematicSkillFilmBuilder(engine_module=fake_engine()).build(
+        doc, [CinematicSkillShot(1, kind="diagram")],
+    )
+    assert film.items[0].kwargs["theme"] == "diagram"
+    assert all(item.kwargs.get("value") != 40 for item in film.items)
