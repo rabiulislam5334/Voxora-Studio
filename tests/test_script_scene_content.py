@@ -266,3 +266,22 @@ def test_items_carry_the_exact_spoken_token_for_measured_word_timing():
 def test_layout_catalog_is_stable():
     assert set(LAYOUTS) == {TIMELINE, STATS, COMPARE, TERMS, JOURNEY, STEPS}
     assert all(layout in MAX_ITEMS for layout in LAYOUTS)
+
+
+
+def test_diagram_prefers_named_concepts_over_an_incidental_single_statistic():
+    content = extract(
+        "Neptune and Triton orbit the Sun at 40 degrees.", intent="diagram",
+    )
+    assert content.layout == TERMS
+    assert [item.label for item in content.items] == ["Neptune", "Triton", "Sun"]
+
+
+def test_diagram_without_relationships_keeps_a_single_value_as_static_data():
+    content = extract("The signal reached 40 percent.", intent="diagram")
+    assert content.layout == STATS
+    assert content.items[0].text == "40%"
+
+
+def test_timeline_requires_multiple_narrated_dates_instead_of_showing_a_lone_stat():
+    assert extract("The mission began in 1977.", intent="timeline") is None
