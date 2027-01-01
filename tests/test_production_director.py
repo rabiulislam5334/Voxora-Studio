@@ -219,7 +219,7 @@ def test_director_routes_explicit_relationship_language_to_diagram(narration):
 
 
 @pytest.mark.parametrize("narration", [
-    "The witness account describes a light above the ocean.",
+    "The witness account describes an unfamiliar light.",
     "The court filing contains a signed statement.",
     "The testimony appears in the official transcript.",
     "An archival record documents the discovery.",
