@@ -216,3 +216,24 @@ def test_director_routes_explicit_relationship_language_to_diagram(narration):
         rationale.startswith("matched keyword: ")
         for rationale in shot.rationale
     )
+
+
+@pytest.mark.parametrize("narration", [
+    "The witness account describes an unfamiliar light.",
+    "The court filing contains a signed statement.",
+    "The testimony appears in the official transcript.",
+    "An archival record documents the discovery.",
+    "The case file includes a letter and a photograph.",
+    "The deposition records show what the witness stated.",
+])
+def test_director_routes_evidence_specific_language_to_evidence(narration):
+    source = segment_narration(narration, source_id="evidence-language")
+    shot = ProductionDirector().create_plan(source, profile()).shots[0]
+
+    assert shot.intent is DirectorIntent.EVIDENCE
+    assert shot.shot_type == "evidence"
+    assert "document reveal" in shot.action_cues
+    assert any(
+        rationale.startswith("matched keyword: ")
+        for rationale in shot.rationale
+    )
